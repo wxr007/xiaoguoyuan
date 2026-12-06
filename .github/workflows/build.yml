@@ -107,6 +107,8 @@ jobs:
       - uses: actions/checkout@v4
       - &checkout-hongguo
         uses: actions/checkout@v4
+        # 失败不立即中断，交给下一步的校验给出可读原因。
+        continue-on-error: true
         with:
           repository: guoapp-modules/hongguo
           # 红果仓库已转为私有，与上游一致用只读部署密钥检出；
