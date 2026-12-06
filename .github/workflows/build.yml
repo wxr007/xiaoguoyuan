@@ -109,7 +109,19 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: guoapp-modules/hongguo
+          # 红果仓库已转为私有，与上游一致用只读部署密钥检出；
+          # 也可改为 token: ${{ secrets.HONGGUO_TOKEN }}（对该仓库有 Contents: Read 的 PAT）。
+          ssh-key: ${{ secrets.HONGGUO_DEPLOY_KEY }}
           path: bundled-modules/hongguo
+      - name: 检查内置红果模块
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f bundled-modules/hongguo/manifest.json ]; then
+            echo "未取到红果站源源码：guoapp-modules/hongguo 是私有仓库。" >&2
+            echo "请在本仓库 Actions Secrets 里配置 HONGGUO_DEPLOY_KEY（该仓库的只读部署密钥私钥），或 HONGGUO_TOKEN（有 Contents: Read 权限的 PAT）。" >&2
+            exit 1
+          fi
       - &setup-python
         uses: actions/setup-python@v5
         with:
