@@ -100,8 +100,8 @@ func (p *nasProvider) Detail(ctx context.Context, sourceID string) (Drama, []Cha
 	if err != nil {
 		return Drama{}, nil, err
 	}
-	sourceID = strings.Trim(strings.TrimSpace(sourceID), "/")
-	if sourceID == "" || strings.Contains(sourceID, "..") {
+	sourceID, ok := nasSafeRelative(sourceID)
+	if !ok {
 		return Drama{}, nil, errors.New("NAS 剧集信息无效")
 	}
 	season := path.Join(sourceID, "Season 01")
@@ -112,6 +112,13 @@ func (p *nasProvider) Detail(ctx context.Context, sourceID string) (Drama, []Cha
 	}
 	if err != nil {
 		return Drama{}, nil, err
+	}
+	if season != sourceID && len(nasVideos(entries)) == 0 {
+		// Season 01 目录存在但没有视频时，退回剧集根目录再找一遍。
+		if fallback, fallbackErr := nasList(ctx, settings, sourceID); fallbackErr == nil {
+			season = sourceID
+			entries = fallback
+		}
 	}
 	videos := nasVideos(entries)
 	chapters := make([]Chapter, 0, len(videos))
@@ -170,6 +177,24 @@ func (p *nasProvider) ResolveMedia(ctx context.Context, task Task) (ProviderMedi
 		URL:     address,
 		Headers: map[string]string{"Authorization": nasAuthorization(settings)},
 	}, nil
+}
+
+// nasSafeRelative 校验并清理 NAS 相对路径。只拦截真正的目录穿越
+// （"." / ".." 段、反斜杠、控制字符），标题里合法的连续点号（如 "..."）必须保留。
+func nasSafeRelative(value string) (string, bool) {
+	value = strings.Trim(strings.TrimSpace(value), "/")
+	if value == "" {
+		return "", false
+	}
+	for _, segment := range strings.Split(value, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return "", false
+		}
+		if strings.ContainsAny(segment, "\\\x00") {
+			return "", false
+		}
+	}
+	return value, true
 }
 
 func nasAuthorization(settings nasSettings) string {
