@@ -34,7 +34,9 @@ env:
   GOSUMDB: sum.golang.org
   UPDATE_SERVER_URL: ${{ vars.UPDATE_SERVER_URL }}
   PACKAGE_NAME: ${{ vars.PACKAGE_NAME }}
-  BUNDLED_MODULES: bundled-modules/hongguo
+  # 红果模块仓库（guoapp-modules/hongguo）已转为私有，本仓库没有读取权限，
+  # 安装包暂不内置任何站源。恢复方法见 android 任务里的注释。
+  BUNDLED_MODULES: ''
   PYTHONUTF8: '1'
   PROJECT_URL: ${{ vars.PROJECT_URL }}
 
@@ -105,25 +107,17 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - &checkout-hongguo
-        uses: actions/checkout@v4
-        # 失败不立即中断，交给下一步的校验给出可读原因。
-        continue-on-error: true
-        with:
-          repository: guoapp-modules/hongguo
-          # 红果仓库已转为私有，与上游一致用只读部署密钥检出；
-          # 也可改为 token: ${{ secrets.HONGGUO_TOKEN }}（对该仓库有 Contents: Read 的 PAT）。
-          ssh-key: ${{ secrets.HONGGUO_DEPLOY_KEY }}
-          path: bundled-modules/hongguo
-      - name: 检查内置红果模块
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ ! -f bundled-modules/hongguo/manifest.json ]; then
-            echo "未取到红果站源源码：guoapp-modules/hongguo 是私有仓库。" >&2
-            echo "请在本仓库 Actions Secrets 里配置 HONGGUO_DEPLOY_KEY（该仓库的只读部署密钥私钥），或 HONGGUO_TOKEN（有 Contents: Read 权限的 PAT）。" >&2
-            exit 1
-          fi
+      # 说明：安装包原本内置红果站源，需从私有仓库 guoapp-modules/hongguo 检出。
+      # 本仓库没有该仓库的读取权限，因此暂时不内置站源（BUNDLED_MODULES 留空）。
+      # 恢复方式：在仓库 Secrets 配置 HONGGUO_DEPLOY_KEY（该仓库的只读部署密钥私钥）
+      # 或 HONGGUO_TOKEN（对该仓库有 Contents: Read 的 PAT），然后把下面两步加回来，
+      # 并把 env 里的 BUNDLED_MODULES 改回 bundled-modules/hongguo：
+      #
+      # - uses: actions/checkout@v4
+      #   with:
+      #     repository: guoapp-modules/hongguo
+      #     ssh-key: ${{ secrets.HONGGUO_DEPLOY_KEY }}
+      #     path: bundled-modules/hongguo
       - &setup-python
         uses: actions/setup-python@v5
         with:
@@ -212,7 +206,7 @@ jobs:
         run: |
           set -euo pipefail
           cat > notes.md <<EOF
-          版本 ${VERSION}。安装包内置红果站源，其余站源在 设置 › 站源 › 模块管理 的模块商店安装。
+          版本 ${VERSION}。本版本不内置站源，站源在 设置 › 站源 › 模块管理 的模块商店安装。
 
           Android：
           - *-arm64-v8a.apk：适用于较新的安卓设备
