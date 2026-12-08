@@ -212,6 +212,7 @@ class ProgressPoster extends StatelessWidget {
     this.width = 100,
     this.selected,
     this.badge,
+    this.landscape = false,
   });
   final Drama drama;
   final double? progress;
@@ -223,6 +224,7 @@ class ProgressPoster extends StatelessWidget {
   final FocusNode? focusNode;
   final double width;
   final bool? selected;
+  final bool landscape;
 
   static double extentFor(
     BuildContext context,
@@ -244,6 +246,7 @@ class ProgressPoster extends StatelessWidget {
     return SizedBox(
       width: width,
       child: _PosterButton(
+        landscape: landscape,
         cover: Stack(
           fit: StackFit.expand,
           children: [

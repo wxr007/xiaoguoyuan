@@ -475,15 +475,19 @@ class _HistoryPageState extends State<HistoryPage> {
     ),
   );
 
-  (int, double, double) _grid(BuildContext context, double width) {
+  (int, double, double) _grid(
+    BuildContext context,
+    double width, {
+    bool landscape = false,
+  }) {
     switch (AppScope.formFactorOf(context)) {
       case FormFactor.phone:
-        return (3, 10, 20);
+        return (landscape ? 2 : 3, 10, 20);
       case FormFactor.television:
-        return (6, 20, 24);
+        return (landscape ? 5 : 6, 20, 24);
       case FormFactor.pad || FormFactor.window:
         final desktop = AppScope.formFactorOf(context) == FormFactor.window;
-        final minimum = desktop ? 140.0 : 120.0;
+        final minimum = (desktop ? 140.0 : 120.0) * (landscape ? 1.5 : 1.0);
         final gap = desktop ? 18.0 : 16.0;
         final columns = ((width + gap) / (minimum + gap)).floor().clamp(1, 99);
         return (columns, gap, desktop ? 22 : 20);
@@ -499,7 +503,12 @@ class _HistoryPageState extends State<HistoryPage> {
   }) => LayoutBuilder(
     builder: (context, constraints) {
       final width = constraints.maxWidth - inset * 2;
-      final (columns, gap, runGap) = _grid(context, width);
+      final landscape = widget.store.landscapeCover(view.source);
+      final (columns, gap, runGap) = _grid(
+        context,
+        width,
+        landscape: landscape,
+      );
       final tile = (width - gap * (columns - 1)) / columns;
       final now = DateTime.now();
       final periods = <WatchPeriod, List<WatchEntry>>{};
@@ -560,7 +569,11 @@ class _HistoryPageState extends State<HistoryPage> {
                     crossAxisCount: columns,
                     crossAxisSpacing: gap,
                     mainAxisSpacing: runGap,
-                    mainAxisExtent: ProgressPoster.extentFor(context, tile),
+                    mainAxisExtent: ProgressPoster.extentFor(
+                      context,
+                      tile,
+                      landscape: landscape,
+                    ),
                   ),
                   itemCount: entries.length,
                   itemBuilder: (context, index) {
@@ -580,6 +593,7 @@ class _HistoryPageState extends State<HistoryPage> {
                           entry,
                           tile,
                           view.selection,
+                          landscape: landscape,
                           focusNode: entry == first ? _firstPoster : null,
                         ),
                       ),
@@ -603,6 +617,7 @@ class _HistoryPageState extends State<HistoryPage> {
     WatchEntry entry,
     double width,
     Set<String>? selection, {
+    required bool landscape,
     FocusNode? focusNode,
   }) {
     final drama = entry.drama;
@@ -611,6 +626,7 @@ class _HistoryPageState extends State<HistoryPage> {
     return ProgressPoster(
       drama: drama,
       width: width,
+      landscape: landscape,
       focusNode: focusNode,
       progress: total > 0 ? entry.episode / total : 0,
       caption: total > 0 && entry.episode >= total && entry.finished
