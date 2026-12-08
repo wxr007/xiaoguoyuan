@@ -235,6 +235,9 @@ class NasUploadTask extends ChangeNotifier {
           }
         }
         _current = null;
+        // 和下载列表一样：传成功（含 NAS 上已有）的直接从列表消失，
+        // 只把失败、跳过、中止的留下来。
+        _items.removeWhere((item) => item.succeeded);
         _running = false;
         _notify(force: true);
         unawaited(NasUploadChannel.publish(null));
