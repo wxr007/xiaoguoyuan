@@ -188,7 +188,7 @@ abstract class AppRepository {
   Future<Map<String, dynamic>> storage() async => {};
   Future<String> downloadDirectory() async =>
       (await storage())['directory'] as String? ?? '';
-  Future<({String path, String reason})> moveDownloads(
+  Future<({String path, String reason, int copied, int kept})> moveDownloads(
     String directory,
   ) async => throw AppFailure('当前环境不支持迁移');
   Future<int> workLease(String id, String command) async => 0;
@@ -573,7 +573,9 @@ class NativeRepository extends AppRepository {
   }
 
   @override
-  Future<({String path, String reason})> moveDownloads(String directory) async {
+  Future<({String path, String reason, int copied, int kept})> moveDownloads(
+    String directory,
+  ) async {
     _downloadPermission();
     if (access != null && !access!.profile.admin) {
       throw AppFailure('仅管理员可更改下载目录');
@@ -588,6 +590,8 @@ class NativeRepository extends AppRepository {
       return (
         path: result['leftover'] as String? ?? '',
         reason: result['leftoverReason'] as String? ?? '',
+        copied: intValue(result['copied']),
+        kept: intValue(result['kept']),
       );
     } finally {
       await workLease('storage', 'end');

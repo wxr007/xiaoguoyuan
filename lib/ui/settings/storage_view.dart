@@ -33,6 +33,7 @@ class StorageView extends StatefulWidget {
 class _StorageViewState extends State<StorageView> {
   Map<String, dynamic>? _info;
   String? _error;
+  String? _notice;
   bool _loaded = false;
 
   @override
@@ -51,6 +52,7 @@ class _StorageViewState extends State<StorageView> {
         setState(() {
           _info = info;
           _error = null;
+          _notice = null;
         });
       }
     } catch (failure) {
@@ -156,6 +158,7 @@ class _StorageViewState extends State<StorageView> {
         title: const Text('迁移已下载内容？'),
         content: Text(
           '将下载目录里的全部内容迁移到：\n$destination\n\n下载会先暂停，复制成功后清理旧目录。请保证目标有足够空间，并在完成后继续下载。'
+          '\n\n如果该位置已有之前的下载目录（例如重装应用前的公共目录），会合并两边的下载记录，跳过已存在的文件，不会覆盖。'
           '${isPublic ? '\n\n该位置属于公共存储，卸载或重装应用不会删除文件，但其他应用和设备可以直接访问这些文件。' : ''}',
         ),
         actions: [
@@ -190,7 +193,7 @@ class _StorageViewState extends State<StorageView> {
         ),
       ),
     );
-    var leftover = (path: '', reason: '');
+    var leftover = (path: '', reason: '', copied: 0, kept: 0);
     String? failed;
     try {
       leftover = await repository.moveDownloads(parent);
@@ -200,7 +203,18 @@ class _StorageViewState extends State<StorageView> {
       navigator.pop();
     }
     await _refresh();
-    if (failed != null && mounted) setState(() => _error = failed);
+    String? notice;
+    if (failed == null && leftover.copied + leftover.kept > 0) {
+      notice = leftover.kept == 0
+          ? '迁移完成：复制 ${leftover.copied} 个文件'
+          : '迁移完成：复制 ${leftover.copied} 个文件，跳过 ${leftover.kept} 个已存在的文件';
+    }
+    if (mounted) {
+      setState(() {
+        _error = failed;
+        _notice = notice;
+      });
+    }
     if (leftover.path.isEmpty || !mounted) return;
     await showDialog<void>(
       context: context,
@@ -322,6 +336,16 @@ class _StorageViewState extends State<StorageView> {
             child: Text(
               error,
               style: text.bodyMedium?.copyWith(color: colors.error),
+            ),
+          ),
+        if (_notice case final notice? when _error == null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              notice,
+              style: text.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
             ),
           ),
       ],

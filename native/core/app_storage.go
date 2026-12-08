@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -16,6 +17,13 @@ type nativeStorageInfo struct {
 	Free      int64  `json:"free"`
 	Files     int    `json:"files"`
 	Default   bool   `json:"default"`
+}
+
+type nativeStorageMove struct {
+	Leftover string `json:"leftover"`
+	Reason   string `json:"leftoverReason"`
+	Copied   int    `json:"copied"`
+	Kept     int    `json:"kept"`
 }
 
 func (engine *nativeEngine) storage() (nativeStorageInfo, error) {
@@ -67,6 +75,18 @@ func nativeDownloadLocation(directory, fallback string) string {
 	return fallback
 }
 
+func nativeSaveDownloadLocation(directory, root string) error {
+	location := filepath.Join(directory, "download-location.json")
+	if root == nativeDefaultDownloads(directory) {
+		if err := os.Remove(location); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	data, _ := json.Marshal(map[string]string{"directory": root})
+	return nativeDownloadWrite(location, data)
+}
+
 func nativeDownloadsInUse(root string) bool {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -99,8 +119,48 @@ func nativeEnsureNoMedia(directory string) error {
 	return os.WriteFile(path, nil, 0644)
 }
 
-func nativeCopyTree(ctx context.Context, source, target string) error {
-	return filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
+func nativeReadDownloadIndex(root string) ([]nativeDownloadRecord, []byte, error) {
+	path := filepath.Join(root, "index.json")
+	info, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		return nil, nil, nil
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 32<<20 {
+		return nil, nil, errors.New("目标目录中的下载记录无法读取，请先备份该目录后再试")
+	}
+	data, err := os.ReadFile(path)
+	var records []nativeDownloadRecord
+	if err != nil || json.Unmarshal(data, &records) != nil || records == nil {
+		return nil, nil, errors.New("目标目录中的下载记录无法解析，请先备份该目录后再试")
+	}
+	return records, data, nil
+}
+
+func nativeMergeDownloadRecords(existing []nativeDownloadRecord, current map[string]*nativeDownloadRecord) []nativeDownloadRecord {
+	merged := make([]nativeDownloadRecord, 0, len(existing)+len(current))
+	positions := make(map[string]int, len(existing)+len(current))
+	for _, record := range existing {
+		positions[record.ID] = len(merged)
+		merged = append(merged, record)
+	}
+	for id, record := range current {
+		position, found := positions[id]
+		if !found {
+			positions[id] = len(merged)
+			merged = append(merged, *record)
+			continue
+		}
+		if merged[position].File == "" && record.File != "" {
+			merged[position] = *record
+		}
+	}
+	sort.Slice(merged, func(i, j int) bool { return merged[i].Created < merged[j].Created })
+	return merged
+}
+
+func nativeCopyTree(ctx context.Context, source, target string, keepExisting bool) (int, int, error) {
+	copied, kept := 0, 0
+	err := filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -117,6 +177,17 @@ func nativeCopyTree(ctx context.Context, source, target string) error {
 		destination := filepath.Join(target, relative)
 		if entry.IsDir() {
 			return os.MkdirAll(destination, 0700)
+		}
+		if keepExisting {
+			if relative == "index.json" {
+				return nil
+			}
+			if _, err := os.Lstat(destination); err == nil {
+				kept++
+				return nil
+			} else if !os.IsNotExist(err) {
+				return err
+			}
 		}
 		input, err := os.Open(path)
 		if err != nil {
@@ -150,19 +221,24 @@ func nativeCopyTree(ctx context.Context, source, target string) error {
 				return readErr
 			}
 		}
-		return output.Sync()
+		if err := output.Sync(); err != nil {
+			return err
+		}
+		copied++
+		return nil
 	})
+	return copied, kept, err
 }
 
-func (engine *nativeEngine) moveDownloads(ctx context.Context, parent string) (string, string, error) {
+func (engine *nativeEngine) moveDownloads(ctx context.Context, parent string) (nativeStorageMove, error) {
 	target := engine.defaultDownloads
 	if parent != "" {
 		if !filepath.IsAbs(parent) {
-			return "", "", errors.New("请选择有效的保存目录")
+			return nativeStorageMove{}, errors.New("请选择有效的保存目录")
 		}
 		resolved, err := filepath.EvalSymlinks(parent)
 		if err != nil {
-			return "", "", errors.New("无法打开所选目录")
+			return nativeStorageMove{}, errors.New("无法打开所选目录")
 		}
 		target = filepath.Join(filepath.Clean(resolved), "xiaoguoyuan-downloads")
 	}
@@ -172,30 +248,41 @@ func (engine *nativeEngine) moveDownloads(ctx context.Context, parent string) (s
 	manager.mu.Lock()
 	if manager.loadErr != nil {
 		manager.mu.Unlock()
-		return "", "", errors.New("下载记录无法读取，已停止迁移并保留原索引和文件；请先恢复下载记录")
+		return nativeStorageMove{}, errors.New("下载记录无法读取，已停止迁移并保留原索引和文件；请先恢复下载记录")
 	}
 	if manager.moving {
 		manager.mu.Unlock()
-		return "", "", errors.New("下载目录正在处理，请稍后重试")
+		return nativeStorageMove{}, errors.New("下载目录正在处理，请稍后重试")
 	}
 	if len(manager.converting) > 0 {
 		manager.mu.Unlock()
-		return "", "", errors.New("请等待下载的分集处理完成后再迁移")
+		return nativeStorageMove{}, errors.New("请等待下载的分集处理完成后再迁移")
 	}
 	if target == manager.root {
 		manager.mu.Unlock()
-		return "", "", nil
+		return nativeStorageMove{}, nil
 	}
 	if nativePathsOverlap(manager.root, target) {
 		manager.mu.Unlock()
-		return "", "", errors.New("新目录不能与原下载目录互相包含")
+		return nativeStorageMove{}, errors.New("新目录不能与原下载目录互相包含")
 	}
-	if _, err := os.Stat(target); err == nil {
-		manager.mu.Unlock()
-		return "", "", errors.New("目标中已有应用下载目录，请选择空目录，避免覆盖文件")
+	existing := []nativeDownloadRecord{}
+	var previous []byte
+	merging := false
+	if info, err := os.Stat(target); err == nil {
+		if !info.IsDir() {
+			manager.mu.Unlock()
+			return nativeStorageMove{}, errors.New("目标位置已有同名文件，请选择其他目录")
+		}
+		records, data, err := nativeReadDownloadIndex(target)
+		if err != nil {
+			manager.mu.Unlock()
+			return nativeStorageMove{}, err
+		}
+		existing, previous, merging = records, data, true
 	} else if !os.IsNotExist(err) {
 		manager.mu.Unlock()
-		return "", "", errors.New("无法检查目标目录：" + err.Error())
+		return nativeStorageMove{}, errors.New("无法检查目标目录：" + err.Error())
 	}
 	manager.moving = true
 	for id, job := range manager.jobs {
@@ -213,40 +300,68 @@ func (engine *nativeEngine) moveDownloads(ctx context.Context, parent string) (s
 	defer manager.mu.Unlock()
 	defer func() { manager.moving = false }()
 	if saveErr != nil {
-		return "", "", saveErr
+		return nativeStorageMove{}, saveErr
 	}
 	source := manager.root
-	if err := os.Mkdir(target, 0700); err != nil {
-		return "", "", errors.New("无法创建目标目录，请检查权限或选择其他位置")
+	if merging {
+		if err := os.MkdirAll(target, 0700); err != nil {
+			return nativeStorageMove{}, errors.New("无法创建目标目录，请检查权限或选择其他位置")
+		}
+	} else if err := os.Mkdir(target, 0700); err != nil {
+		return nativeStorageMove{}, errors.New("无法创建目标目录，请检查权限或选择其他位置")
 	}
-	if err := nativeCopyTree(ctx, source, target); err != nil {
-		_ = os.RemoveAll(target)
-		return "", "", errors.New("文件迁移未完成，原文件已保留，请检查空间与目录权限")
+	copied, kept, err := nativeCopyTree(ctx, source, target, merging)
+	if err != nil {
+		if !merging {
+			_ = os.RemoveAll(target)
+		}
+		return nativeStorageMove{Copied: copied, Kept: kept}, errors.New("文件迁移未完成，原文件已保留，请检查空间与目录权限")
 	}
 	_ = nativeEnsureNoMedia(target)
-	if err := ctx.Err(); err != nil {
-		_ = os.RemoveAll(target)
-		return "", "", err
-	}
-	location := filepath.Join(engine.directory, "download-location.json")
-	var persistErr error
-	if target == nativeDefaultDownloads(engine.directory) {
-		if err := os.Remove(location); !os.IsNotExist(err) {
-			persistErr = err
+	rollback := func() {
+		manager.root = source
+		manager.jobs = map[string]*nativeDownloadRecord{}
+		_ = manager.load()
+		_ = nativeSaveDownloadLocation(engine.directory, source)
+		if merging {
+			if previous == nil {
+				_ = os.Remove(filepath.Join(target, "index.json"))
+				return
+			}
+			_ = nativeDownloadWrite(filepath.Join(target, "index.json"), previous)
+			return
 		}
-	} else {
-		data, _ := json.Marshal(map[string]string{"directory": target})
-		persistErr = nativeDownloadWrite(location, data)
-	}
-	if persistErr != nil {
 		_ = os.RemoveAll(target)
-		return "", "", errors.New("保存下载目录失败，原文件已保留")
+	}
+	if merging {
+		merged, marshalErr := json.Marshal(nativeMergeDownloadRecords(existing, manager.jobs))
+		if marshalErr != nil {
+			rollback()
+			return nativeStorageMove{Copied: copied, Kept: kept}, errors.New("合并下载记录失败，原目录已保留")
+		}
+		if err := nativeDownloadWrite(filepath.Join(target, "index.json"), merged); err != nil {
+			rollback()
+			return nativeStorageMove{Copied: copied, Kept: kept}, errors.New("合并下载记录失败，原目录已保留")
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		rollback()
+		return nativeStorageMove{Copied: copied, Kept: kept}, err
 	}
 	manager.root = target
-	if err := os.RemoveAll(source); err != nil {
-		return source, err.Error(), nil
+	manager.jobs = map[string]*nativeDownloadRecord{}
+	if err := manager.load(); err != nil {
+		rollback()
+		return nativeStorageMove{Copied: copied, Kept: kept}, errors.New("合并后的下载记录无法读取，已保留原目录；请先备份目标目录")
 	}
-	return "", "", nil
+	if err := nativeSaveDownloadLocation(engine.directory, target); err != nil {
+		rollback()
+		return nativeStorageMove{Copied: copied, Kept: kept}, errors.New("保存下载目录失败，原文件已保留")
+	}
+	if err := os.RemoveAll(source); err != nil {
+		return nativeStorageMove{Leftover: source, Reason: err.Error(), Copied: copied, Kept: kept}, nil
+	}
+	return nativeStorageMove{Copied: copied, Kept: kept}, nil
 }
 
 func nativePathInside(base, path string) bool {

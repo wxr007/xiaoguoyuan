@@ -430,8 +430,7 @@ func nativeDispatch(input nativeInput) (any, error) {
 		leftover, err := engine.deleteAllData()
 		return map[string]any{"leftover": leftover}, err
 	case "moveDownloads":
-		leftover, reason, err := engine.moveDownloads(ctx, input.Directory)
-		return map[string]string{"leftover": leftover, "leftoverReason": reason}, err
+		return engine.moveDownloads(ctx, input.Directory)
 	case "workLease":
 		count, err := engine.workLease(input.JobID, input.Command)
 		return map[string]int{"count": count}, err
