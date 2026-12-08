@@ -61,8 +61,6 @@ func (manager *nativeDownloads) transferMedia(ctx context.Context, job nativeDow
 		for _, asset := range bundle.assets {
 			identity += "\x00" + asset.name + "\x00" + string(asset.data)
 		}
-		encoded, _ := json.Marshal(bundle.playlists)
-		identity += "\x00" + string(encoded)
 	}
 	fingerprint := sha256.Sum256([]byte(identity))
 	marker := filepath.Join(directory, ".bundle")
