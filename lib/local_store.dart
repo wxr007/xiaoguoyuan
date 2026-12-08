@@ -554,6 +554,28 @@ class LocalStore extends ChangeNotifier {
     });
   }
 
+  /// 清掉若干集的上传标记（NAS 上被删掉时用）。
+  Future<void> forgetNasUploads(Iterable<(Drama, int)> entries) {
+    final epoch = _epoch;
+    return _queue(() async {
+      if (locked || epoch != _epoch) return;
+      final next = {..._nasUploads};
+      var changed = false;
+      for (final (drama, number) in entries) {
+        final key = NasUploadMark.keyOf(drama.source, drama.id, number);
+        if (next.remove(key) != null) changed = true;
+      }
+      if (!changed) return;
+      await _write(_userFile(_current, 'nasUploads'), {
+        for (final entry in next.entries) entry.key: entry.value.toJson(),
+      });
+      _nasUploads
+        ..clear()
+        ..addAll(next);
+      _notify();
+    });
+  }
+
   Set<String> get landscapeSources => {
     for (final value in (_settings['landscapeSources'] as List? ?? const []))
       if (value is String && value.isNotEmpty) value,

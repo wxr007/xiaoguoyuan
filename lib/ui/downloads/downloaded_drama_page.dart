@@ -14,6 +14,7 @@ import '../../merge_queue.dart';
 import '../../download_overview.dart';
 import '../../local_store.dart';
 import '../../models.dart';
+import '../../nas_upload.dart';
 import '../app_scope.dart';
 import '../detail/detail_page.dart';
 import '../player/playback_handle.dart';
@@ -49,6 +50,9 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
   Set<String>? _selection;
   bool _busy = false;
   bool _playing = false;
+  bool _verifying = false;
+  int _verifyDone = 0;
+  int _verifyTotal = 0;
 
   @override
   void didChangeDependencies() {
@@ -79,8 +83,51 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     await widget.downloads.refresh();
   }
 
-  Future<void> _remove(DownloadedDrama item, Set<String> ids) async {
-    if (ids.isEmpty ||
+  /// 核对本地「已上传」标记和 NAS 的实际情况，远端删掉的集把标记清掉。
+  Future<void> _verifyNas(DownloadedDrama? item) async {
+    if (item == null || _verifying) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() {
+      _verifying = true;
+      _verifyDone = 0;
+      _verifyTotal = widget.store.nasUploadedCount(item.episodes);
+    });
+    try {
+      final result = await verifyNasUploads(
+        widget.store,
+        item.episodes,
+        onProgress: (done, total) {
+          if (!mounted) return;
+          setState(() {
+            _verifyDone = done;
+            _verifyTotal = total;
+          });
+        },
+      );
+      if (!mounted) return;
+      final parts = <String>[
+        '核对 ${result.checked + result.missing} 集',
+        if (result.checked > 0) '${result.checked} 集还在 NAS 上',
+        if (result.missing > 0) '${result.missing} 集已被删除，标记已清除',
+        if (result.failures.isNotEmpty) '${result.failures.length} 集查询失败',
+      ];
+      messenger.showSnackBar(SnackBar(content: Text(parts.join('，'))));
+    } catch (error) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text('$error')));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _verifying = false;
+          _verifyDone = 0;
+          _verifyTotal = 0;
+        });
+      }
+    }
+  }
+
+  Future<void> _remove(DownloadedDrama item, Set<String> ids) async {    if (ids.isEmpty ||
         !await confirmRemoval(
           context,
           title: '删除 ${ids.length} 集？',
@@ -510,6 +557,43 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
                   uploaded: uploads,
                   total: item.episodes.length,
                 ),
+              if (uploads > 0 && widget.store.nasConfigured)
+                FocusRing(
+                  radius: 8,
+                  child: ActionChip(
+                    avatar: const Icon(Icons.sync_rounded, size: 16),
+                    label: const Text('核对 NAS'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _verifying || _busy
+                        ? null
+                        : () => _verifyNas(item),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      if (_verifying)
+        Padding(
+          padding: EdgeInsets.fromLTRB(inset, 8, inset, 0),
+          child: Row(
+            spacing: 12,
+            children: [
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              Flexible(
+                child: Text(
+                  '正在核对 NAS 状态 $_verifyDone/$_verifyTotal',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
             ],
           ),
         ),

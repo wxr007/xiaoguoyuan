@@ -343,6 +343,50 @@ Future<NasUploadResult> uploadToNas(
   );
 }
 
+typedef NasVerifyResult = ({
+  int checked,
+  int missing,
+  Map<String, String> failures,
+});
+
+/// 拿本地「已上传」标记去 NAS 上核对一遍：远端已经没有的集，把标记清掉。
+///
+/// 只查有标记的集，手动触发，不参与日常上传流程。
+Future<NasVerifyResult> verifyNasUploads(
+  LocalStore store,
+  Iterable<DownloadJob> jobs, {
+  void Function(int done, int total)? onProgress,
+}) async {
+  final client = nasClient(store);
+  if (client == null) throw WebDavException('请先在设置中配置 NAS 地址');
+  final targets = [
+    for (final job in jobs)
+      if (job.state == 'completed' && store.nasUploaded(job)) job,
+  ];
+  var checked = 0;
+  var missing = 0;
+  final failures = <String, String>{};
+  final gone = <(Drama, int)>[];
+  onProgress?.call(0, targets.length);
+  for (var index = 0; index < targets.length; index++) {
+    final job = targets[index];
+    try {
+      final relative = nasRelativePath(job.drama, job.episode.number);
+      if (await client.exists(relative)) {
+        checked++;
+      } else {
+        missing++;
+        gone.add((job.drama, job.episode.number));
+      }
+    } catch (error) {
+      failures['${job.drama.title} 第 ${job.episode.number} 集'] = '$error';
+    }
+    onProgress?.call(index + 1, targets.length);
+  }
+  if (gone.isNotEmpty) await store.forgetNasUploads(gone);
+  return (checked: checked, missing: missing, failures: failures);
+}
+
 Future<void> _mark(
   LocalStore store,
   Drama drama,
