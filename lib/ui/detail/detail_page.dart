@@ -540,21 +540,15 @@ class _DetailPageState extends State<DetailPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 16,
-                        children: [
-                          _cover(drama, m),
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: _enter(
-                                0,
-                                _followingHeadline(details, m, 6),
-                              ),
-                            ),
-                          ),
-                        ],
+                      LayoutBuilder(
+                        builder: (context, constraints) => _headerBlock(
+                          details,
+                          m,
+                          width: constraints.maxWidth,
+                          spacing: 16,
+                          top: 6,
+                          landscape: widget.store.landscapeCover(drama.source),
+                        ),
                       ),
                       if (_stats(drama, m) case final stats?)
                         Padding(
@@ -664,18 +658,14 @@ class _DetailPageState extends State<DetailPage> {
     final info = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: desktop ? 20 : 18,
-          children: [
-            _cover(drama, m),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: _enter(0, _followingHeadline(details, m, 4)),
-              ),
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) => _headerBlock(
+            details,
+            m,
+            width: constraints.maxWidth,
+            spacing: desktop ? 20 : 18,
+            landscape: widget.store.landscapeCover(drama.source),
+          ),
         ),
         if (_stats(drama, m) case final stats?)
           Padding(
@@ -861,7 +851,7 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  Widget _cover(Drama drama, _Metrics m) => GestureDetector(
+  Widget _cover(Drama drama, _Metrics m, {Size? size}) => GestureDetector(
     onTap: () => unawaited(_showPoster(drama)),
     child: DecoratedBox(
       decoration: BoxDecoration(
@@ -875,11 +865,50 @@ class _DetailPageState extends State<DetailPage> {
         ],
       ),
       child: SizedBox.fromSize(
-        size: m.cover,
+        size: size ?? m.cover,
         child: DramaCover(drama: drama, radius: m.coverRadius),
       ),
     ),
   );
+
+  Widget _headerBlock(
+    DramaDetails details,
+    _Metrics m, {
+    required double width,
+    required double spacing,
+    required bool landscape,
+    double top = 4,
+  }) {
+    final headline = _enter(0, _followingHeadline(details, m, top));
+    if (!landscape) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: spacing,
+        children: [
+          _cover(details.drama, m),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(top: top),
+              child: headline,
+            ),
+          ),
+        ],
+      );
+    }
+    final posterWidth = math.min(width, 480.0);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 14,
+      children: [
+        _cover(
+          details.drama,
+          m,
+          size: Size(posterWidth, posterWidth * 9 / 16),
+        ),
+        _enter(0, _followingHeadline(details, m, 0, minHeight: 0)),
+      ],
+    );
+  }
 
   Future<void> _showPoster(Drama drama) async {
     final repository = AppScope.of(context).repository;
@@ -976,27 +1005,33 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  Widget _followingHeadline(DramaDetails details, _Metrics m, double top) =>
-      ConstrainedBox(
-        constraints: BoxConstraints(minHeight: m.cover.height - top),
-        child: IntrinsicHeight(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _headline(details, m),
-              const Spacer(),
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: FollowPill(
-                  store: widget.store,
-                  drama: details.drama,
-                  height: m.follow,
-                ),
-              ),
-            ],
+  Widget _followingHeadline(
+    DramaDetails details,
+    _Metrics m,
+    double top, {
+    double? minHeight,
+  }) => ConstrainedBox(
+    constraints: BoxConstraints(
+      minHeight: minHeight ?? (m.cover.height - top),
+    ),
+    child: IntrinsicHeight(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _headline(details, m),
+          const Spacer(),
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: FollowPill(
+              store: widget.store,
+              drama: details.drama,
+              height: m.follow,
+            ),
           ),
-        ),
-      );
+        ],
+      ),
+    ),
+  );
 
   Widget? _stats(Drama drama, _Metrics m) {
     final stats = [
