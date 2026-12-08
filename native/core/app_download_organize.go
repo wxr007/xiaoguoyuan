@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -13,6 +14,7 @@ type nativeOrganizeResult struct {
 	Moved    int               `json:"moved"`
 	Existing int               `json:"existing"`
 	Skipped  int               `json:"skipped"`
+	Pruned   int               `json:"pruned"`
 	Failures map[string]string `json:"failures"`
 }
 
@@ -88,6 +90,7 @@ func (manager *nativeDownloads) organize(ctx context.Context) (nativeOrganizeRes
 		record.Output = target
 		record.Folder = prefix + id
 		result.Moved++
+		result.Pruned += manager.cleanOrganizedDir(sourceFile)
 		changed = true
 	}
 	if changed {
@@ -95,7 +98,105 @@ func (manager *nativeDownloads) organize(ctx context.Context) (nativeOrganizeRes
 			return result, errors.New("整理完成但下载记录未能保存，请重新整理")
 		}
 	}
+	result.Pruned += manager.cleanOrganizedRoots()
 	return result, nil
+}
+
+// cleanOrganizedRoots 清掉下载根目录下遗留的旧文件夹：
+// 只含封面等附件（或已经空了）的目录会被删除，方便整理后不留空壳。
+func (manager *nativeDownloads) cleanOrganizedRoots() int {
+	root := manager.root
+	directories := []string{}
+	_ = filepath.WalkDir(root, func(current string, entry os.DirEntry, err error) error {
+		if err != nil || !entry.IsDir() || current == root {
+			return nil
+		}
+		relative, relErr := filepath.Rel(root, current)
+		if relErr != nil {
+			return nil
+		}
+		if strings.Count(relative, string(filepath.Separator)) >= 3 {
+			return filepath.SkipDir
+		}
+		directories = append(directories, current)
+		return nil
+	})
+	sort.Slice(directories, func(i, j int) bool {
+		return len(directories[i]) > len(directories[j])
+	})
+	count := 0
+	for _, directory := range directories {
+		if manager.removeLeftoverDir(directory) {
+			count++
+		}
+	}
+	return count
+}
+
+// removeLeftoverDir 删除只含封面附件或已空的目录；还有别的文件就保留。
+func (manager *nativeDownloads) removeLeftoverDir(directory string) bool {
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return false
+	}
+	if len(entries) > 0 {
+		for _, entry := range entries {
+			if entry.IsDir() || !nativeOrganizeSidecar[strings.ToLower(entry.Name())] {
+				return false
+			}
+		}
+		for _, entry := range entries {
+			if err := os.Remove(filepath.Join(directory, entry.Name())); err != nil {
+				return false
+			}
+		}
+	}
+	return os.Remove(directory) == nil
+}
+
+// nativeOrganizeSidecar 是下载文件夹里除视频以外的附属文件，
+// 整理后旧目录若只剩这些，就把它们清掉再删空目录。
+var nativeOrganizeSidecar = map[string]bool{
+	"cover.jpg": true, "poster.jpg": true, "folder.jpg": true,
+	"fanart.jpg": true, "tvshow.nfo": true,
+}
+
+// cleanOrganizedDir 清理整理后留下的空目录：目录里只剩封面等附件时一并删除；
+// 还有别的文件（没整理的集、多次重试的残留）就不动。
+func (manager *nativeDownloads) cleanOrganizedDir(file string) int {
+	directory := filepath.Dir(file)
+	if entries, err := os.ReadDir(directory); err == nil {
+		sidecarsOnly := len(entries) > 0
+		for _, entry := range entries {
+			if entry.IsDir() || !nativeOrganizeSidecar[strings.ToLower(entry.Name())] {
+				sidecarsOnly = false
+				break
+			}
+		}
+		if sidecarsOnly {
+			for _, entry := range entries {
+				_ = os.Remove(filepath.Join(directory, entry.Name()))
+			}
+		}
+	}
+	return manager.pruneEmptyDirs(file)
+}
+
+// pruneEmptyDirs 从被移动的文件开始向上删空目录，最多删到下载根目录为止。
+func (manager *nativeDownloads) pruneEmptyDirs(file string) int {
+	root := filepath.Clean(manager.root)
+	count := 0
+	for dir := filepath.Dir(file); ; dir = filepath.Dir(dir) {
+		dir = filepath.Clean(dir)
+		if dir == root || !strings.HasPrefix(dir, root+string(filepath.Separator)) {
+			return count
+		}
+		if err := os.Remove(dir); err != nil {
+			// 目录里还有别的文件（或文件被占用）就保留下来，下次整理再清。
+			return count
+		}
+		count++
+	}
 }
 
 func nativeOrganizeCopy(source, target string) error {

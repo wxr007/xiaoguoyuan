@@ -336,6 +336,7 @@ class _DownloadsPageState extends State<DownloadsPage>
       final parts = <String>[
         if (result.moved > 0) '已整理 ${result.moved} 集',
         if (result.existing > 0) '${result.existing} 集已在分类目录',
+        if (result.pruned > 0) '清理旧文件夹 ${result.pruned} 个',
         if (result.skipped > 0) '跳过 ${result.skipped} 集',
         if (result.failures.isNotEmpty) '失败 ${result.failures.length} 集',
       ];

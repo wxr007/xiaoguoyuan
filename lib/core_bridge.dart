@@ -191,7 +191,13 @@ abstract class AppRepository {
   Future<({String path, String reason, int copied, int kept})> moveDownloads(
     String directory,
   ) async => throw AppFailure('当前环境不支持迁移');
-  Future<({int moved, int existing, int skipped, Map<String, String> failures})>
+  Future<({
+    int moved,
+    int existing,
+    int skipped,
+    int pruned,
+    Map<String, String> failures,
+  })>
   organizeDownloads() async => throw AppFailure('当前环境不支持整理已下载的视频');
   Future<int> workLease(String id, String command) async => 0;
   Future<int> cacheBytes() async => 0;
@@ -601,7 +607,13 @@ class NativeRepository extends AppRepository {
   }
 
   @override
-  Future<({int moved, int existing, int skipped, Map<String, String> failures})>
+  Future<({
+    int moved,
+    int existing,
+    int skipped,
+    int pruned,
+    Map<String, String> failures,
+  })>
   organizeDownloads() async {
     _downloadPermission();
     final result = await _call({'action': 'organizeDownloads'});
@@ -609,6 +621,7 @@ class NativeRepository extends AppRepository {
       moved: intValue(result['moved']),
       existing: intValue(result['existing']),
       skipped: intValue(result['skipped']),
+      pruned: intValue(result['pruned']),
       failures: {
         for (final entry in (result['failures'] as Map? ?? const {}).entries)
           '${entry.key}': '${entry.value}',
