@@ -891,6 +891,7 @@ class _DownloadsPageState extends State<DownloadsPage>
               child: _JobRow(
                 key: ValueKey(view.pending[index - 1].id),
                 job: view.pending[index - 1],
+                speed: widget.downloads.speedOf(view.pending[index - 1].id),
                 conversion: widget.converter.progressOf(
                   view.pending[index - 1].id,
                 ),
@@ -1042,6 +1043,7 @@ class _JobRow extends StatelessWidget {
     required this.onToggle,
     required this.onSelect,
     required this.onControl,
+    this.speed = 0,
   });
   final DownloadJob job;
   final double? conversion;
@@ -1050,6 +1052,7 @@ class _JobRow extends StatelessWidget {
   final VoidCallback onToggle;
   final VoidCallback onSelect;
   final VoidCallback onControl;
+  final double speed;
 
   @override
   Widget build(BuildContext context) {
@@ -1059,6 +1062,7 @@ class _JobRow extends StatelessWidget {
     final converted = (conversion ?? 0) > 0 ? conversion : null;
     final state = downloading
         ? '${(job.progress * 100).round()}%'
+              '${speed > 0 ? ' · ${formatBytes(speed.round())}/s' : ''}'
         : converted != null
         ? '${job.stateLabel} ${(converted * 100).round()}%'
         : job.stateLabel;

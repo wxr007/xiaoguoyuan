@@ -22,6 +22,10 @@ class DownloadOverview extends ChangeNotifier {
   bool _loading = false;
   bool _disposed = false;
   List<DownloadJob> _jobs = const [];
+  final _speeds = <String, double>{};
+  final _samples = <String, (int, DateTime)>{};
+
+  double speedOf(String id) => _speeds[id] ?? 0;
 
   bool get available => store.canDownload && repository.supportsDownloads;
   List<DownloadJob> get jobs => _jobs;
@@ -66,6 +70,24 @@ class DownloadOverview extends ChangeNotifier {
           '${job.actualQuality}|${job.error}|${job.drama.title}',
   ].join('\n');
 
+  void _sample(List<DownloadJob> jobs) {
+    final now = DateTime.now();
+    final active = <String>{};
+    for (final job in jobs) {
+      if (job.state != 'downloading') continue;
+      active.add(job.id);
+      final previous = _samples[job.id];
+      _samples[job.id] = (job.bytes, now);
+      if (previous == null) continue;
+      final seconds = now.difference(previous.$2).inMilliseconds / 1000;
+      if (seconds < 0.4) continue;
+      final delta = job.bytes - previous.$1;
+      _speeds[job.id] = delta > 0 ? delta / seconds : 0;
+    }
+    _speeds.removeWhere((id, _) => !active.contains(id));
+    _samples.removeWhere((id, _) => !active.contains(id));
+  }
+
   void _replace(List<DownloadJob> jobs) {
     if (identical(jobs, _jobs) || _signature(jobs) == _signature(_jobs)) {
       return;
@@ -80,7 +102,10 @@ class DownloadOverview extends ChangeNotifier {
     final request = _request;
     try {
       final jobs = await repository.downloads();
-      if (!_disposed && request == _request) _replace(jobs);
+      if (!_disposed && request == _request) {
+        _sample(jobs);
+        _replace(jobs);
+      }
     } catch (_) {
     } finally {
       if (request == _request) _loading = false;
