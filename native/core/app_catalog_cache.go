@@ -170,9 +170,15 @@ func (engine *nativeEngine) nativeCached(source string) nativeCatalogResult {
 	}
 	state, found := engine.catalogStates[source]
 	age := time.Since(state.UpdatedAt)
+	fresh := len(items) > 0 && state.Warning == "" && !state.UpdatedAt.IsZero() && age >= 0 && age < nativeCatalogTTL
+	base, _, _ := strings.Cut(source, "|")
+	if descriptor, ok := registeredDescriptor(base); ok && descriptor.AllowEmptyCatalog {
+		// 目录型站源（NAS）的内容会被外部随时增删，进页面时总是重新列一次。
+		fresh = false
+	}
 	result := nativeCatalogResult{
 		Items: items, Page: max(1, state.Page), HasMore: !found || state.HasMore,
-		Fresh:   len(items) > 0 && state.Warning == "" && !state.UpdatedAt.IsZero() && age >= 0 && age < nativeCatalogTTL,
+		Fresh:   fresh,
 		Warning: state.Warning,
 	}
 	if engine.catalogSaveError != nil {
@@ -269,7 +275,10 @@ func (engine *nativeEngine) saveCatalogCache(source string, result *nativeCatalo
 	var items []LibraryDrama
 	if result.Page == 1 {
 		items = result.Items
-		if len(previous) > 0 {
+		base, _, _ := strings.Cut(source, "|")
+		descriptor, _ := registeredDescriptor(base)
+		// 目录型站源（NAS）每次返回的就是全量目录：删掉的条目不能被旧缓存补回来。
+		if len(previous) > 0 && !(descriptor.AllowEmptyCatalog && base == source) {
 			old := make(map[string]LibraryDrama, len(previous))
 			for _, item := range previous {
 				old[item.ID] = item
@@ -288,7 +297,6 @@ func (engine *nativeEngine) saveCatalogCache(source string, result *nativeCatalo
 			}
 			result.Items = items
 			result.Page = max(1, state.Page)
-			descriptor, _ := registeredDescriptor(source)
 			if !descriptor.ContinuousFeed && state.Page > 1 {
 				result.HasMore = state.HasMore
 			}
