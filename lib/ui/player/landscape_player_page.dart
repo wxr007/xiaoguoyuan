@@ -1473,60 +1473,68 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          spacing: 14,
-          children: [
-            SizedBox(
-              width: landscape ? 208 : 92,
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final headline = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          drama.title,
+                          style: const TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Transform.translate(
+                      offset: const Offset(8, 0),
+                      child: FollowIcon(
+                        store: widget.store,
+                        drama: drama,
+                        color: colors.onSurfaceVariant,
+                        activeColor: colors.primary,
+                        extent: 44,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  meta.join(' · '),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            );
+            final poster = SizedBox(
+              width: landscape ? math.min(constraints.maxWidth, 480) : 92,
               child: AspectRatio(
                 aspectRatio: landscape ? 16 / 9 : 2 / 3,
                 child: DramaCover(drama: drama, radius: 10, details: false),
               ),
-            ),
-            Expanded(
-              child: Column(
+            );
+            if (landscape) {
+              return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            drama.title,
-                            style: const TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ),
-                      Transform.translate(
-                        offset: const Offset(8, 0),
-                        child: FollowIcon(
-                          store: widget.store,
-                          drama: drama,
-                          color: colors.onSurfaceVariant,
-                          activeColor: colors.primary,
-                          extent: 44,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    meta.join(' · '),
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+                spacing: 12,
+                children: [poster, headline],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              spacing: 14,
+              children: [poster, Expanded(child: headline)],
+            );
+          },
         ),
         const SizedBox(height: 12),
         Text(
