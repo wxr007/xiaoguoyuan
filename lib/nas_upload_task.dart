@@ -23,7 +23,7 @@ enum NasUploadState {
 
 /// 「上传」列表里的一条：一集视频的上传状态。
 class NasUploadItem {
-  NasUploadItem(this.id, this.job)
+  NasUploadItem(this.id, this.job, {this.skipUploaded = true})
     : drama = job.drama,
       number = job.episode.number;
 
@@ -31,6 +31,12 @@ class NasUploadItem {
   final DownloadJob job;
   final Drama drama;
   final int number;
+
+  /// 已上传过的集是否跳过（自动上传用）；手动上传传 false，会重新覆盖。
+  final bool skipUploaded;
+
+  /// 点过「重新上传」：不管标记，这一次强制重传。
+  bool force = false;
   NasUploadState state = NasUploadState.queued;
   int sent = 0;
   int size = 0;
@@ -78,12 +84,10 @@ class NasUploadTask extends ChangeNotifier {
   final _items = <NasUploadItem>[];
   AppRepository? _repository;
   LocalStore? _store;
-  bool _skipUploaded = true;
   bool _running = false;
   bool _cancelled = false;
   bool _disposed = false;
   NasUploadItem? _current;
-  NasUploadResult? _lastResult;
   String? _error;
   int _nextId = 0;
   DateTime _lastNotify = DateTime.fromMillisecondsSinceEpoch(0);
@@ -93,7 +97,6 @@ class NasUploadTask extends ChangeNotifier {
   List<NasUploadItem> get items => _items;
   bool get running => _running;
   bool get cancelled => _cancelled;
-  NasUploadResult? get lastResult => _lastResult;
   String? get error => _error;
 
   /// 还没传完的集数（等待中 + 正在上传）。
@@ -125,7 +128,6 @@ class NasUploadTask extends ChangeNotifier {
   }) {
     _repository = repository;
     _store = store;
-    _skipUploaded = skipUploaded;
     final known = {
       for (final item in _items)
         if (!item.finished) item.job.id,
@@ -133,7 +135,7 @@ class NasUploadTask extends ChangeNotifier {
     var added = 0;
     for (final job in jobs) {
       if (!known.add(job.id)) continue;
-      _items.add(NasUploadItem(++_nextId, job));
+      _items.add(NasUploadItem(++_nextId, job, skipUploaded: skipUploaded));
       added++;
     }
     if (added == 0) return;
@@ -141,10 +143,12 @@ class NasUploadTask extends ChangeNotifier {
     unawaited(_pump());
   }
 
+  /// 重新上传：不管本地标记，这一集再传一次。
   void retry(NasUploadItem item) {
     if (!item.finished) return;
     item
       ..state = NasUploadState.queued
+      ..force = true
       ..sent = 0
       ..size = 0
       ..message = '';
@@ -187,15 +191,33 @@ class NasUploadTask extends ChangeNotifier {
         }
       }
       try {
-        _lastResult = await uploadToNas(
-          repository,
-          store,
-          [for (final item in queued) item.job],
-          skipUploaded: _skipUploaded,
-          cancelled: () => _cancelled,
-          onProgress: _onProgress,
-          onEvent: _onEvent,
-        );
+        final resend = <NasUploadItem>[];
+        final skippable = <NasUploadItem>[];
+        for (final item in queued) {
+          (item.force || !item.skipUploaded ? resend : skippable).add(item);
+        }
+        if (resend.isNotEmpty) {
+          await uploadToNas(
+            repository,
+            store,
+            [for (final item in resend) item.job],
+            skipUploaded: false,
+            cancelled: () => _cancelled,
+            onProgress: _onProgress,
+            onEvent: _onEvent,
+          );
+        }
+        if (!_cancelled && skippable.isNotEmpty) {
+          await uploadToNas(
+            repository,
+            store,
+            [for (final item in skippable) item.job],
+            skipUploaded: true,
+            cancelled: () => _cancelled,
+            onProgress: _onProgress,
+            onEvent: _onEvent,
+          );
+        }
       } catch (error) {
         _error = '$error';
         DiaryService.add('[NAS] 上传失败：$error');

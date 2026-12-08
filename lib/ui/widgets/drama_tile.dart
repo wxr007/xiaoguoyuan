@@ -212,6 +212,7 @@ class ProgressPoster extends StatelessWidget {
     this.width = 100,
     this.selected,
     this.badge,
+    this.corner,
     this.landscape = false,
   });
   final Drama drama;
@@ -219,6 +220,9 @@ class ProgressPoster extends StatelessWidget {
   final String caption;
   final String? tag;
   final String? badge;
+
+  /// 右上角的小图标角标（和 [badge] 互斥，有 badge 时不显示）。
+  final Widget? corner;
   final VoidCallback onTap;
   final VoidCallback? onMore;
   final FocusNode? focusNode;
@@ -299,6 +303,8 @@ class ProgressPoster extends StatelessWidget {
                   ),
                 ),
               ),
+            if (corner case final corner? when selected == null && badge == null)
+              Positioned(right: 8, top: 8, child: corner),
             if (television)
               const IgnorePointer(
                 child: DecoratedBox(

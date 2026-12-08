@@ -502,10 +502,14 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
               SourceTag(item.drama.source),
               Text(
                 '已下载 ${item.episodes.length} 集 · ${formatBytes(item.bytes)}'
-                '${uploads > 0 ? ' · NAS 已传 $uploads 集' : ''}'
                 '${item.pending > 0 ? ' · 另有 ${item.pending} 集在下载中' : ''}',
                 style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
               ),
+              if (uploads > 0)
+                NasUploadBadge(
+                  uploaded: uploads,
+                  total: item.episodes.length,
+                ),
             ],
           ),
         ),

@@ -454,7 +454,8 @@ class _DownloadsPageState extends State<DownloadsPage>
       repository: AppScope.of(context).repository,
       store: widget.store,
       jobs: jobs,
-      skipUploaded: widget.store.nasSkipUploaded,
+      // 手动上传一律重新传，本地标记只用来省掉逐集查询。
+      skipUploaded: false,
     );
     setState(() => _selection = null);
     _tabs.animateTo(2);
@@ -1062,16 +1063,16 @@ class _DownloadsPageState extends State<DownloadsPage>
                 landscape: landscape,
                 progress: null,
                 caption:
-                    '${item.episodes.length} 集 · ${formatBytes(item.bytes)}'
-                    '${uploaded > 0 ? ' · NAS $uploaded/${item.episodes.length}' : ''}',
+                    '${item.episodes.length} 集 · ${formatBytes(item.bytes)}',
                 tag: SourceSite.byId(item.drama.source).name,
-                badge: item.pending > 0
-                    ? '${item.pending} 集下载中'
-                    : uploaded >= item.episodes.length && uploaded > 0
-                    ? 'NAS 已同步'
-                    : uploaded > 0
-                    ? '$uploaded 集已上传'
+                corner: uploaded > 0
+                    ? NasUploadBadge(
+                        uploaded: uploaded,
+                        total: item.episodes.length,
+                        compact: true,
+                      )
                     : null,
+                badge: item.pending > 0 ? '${item.pending} 集下载中' : null,
                 selected: view.selection?.contains(item.drama.id),
                 onTap: view.selection != null
                     ? () => _toggle(item.drama.id)
@@ -1404,7 +1405,10 @@ class _UploadRow extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final uploading = item.state == NasUploadState.uploading;
     final failed = item.state == NasUploadState.failed;
-    final retryable = failed || item.state == NasUploadState.cancelled;
+    final retryable =
+        failed ||
+        item.state == NasUploadState.cancelled ||
+        item.succeeded;
     final secondary = TextStyle(fontSize: 12, color: colors.onSurfaceVariant);
     final detail = item.message.isNotEmpty
         ? item.message

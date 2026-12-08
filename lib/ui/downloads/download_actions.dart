@@ -126,3 +126,61 @@ class SourceTag extends StatelessWidget {
     );
   }
 }
+
+/// 「已上传到 NAS」的小标记：封面角落只放图标，列表里放图标加数字。
+class NasUploadBadge extends StatelessWidget {
+  const NasUploadBadge({
+    super.key,
+    required this.uploaded,
+    required this.total,
+    this.compact = false,
+  });
+
+  /// 已上传的集数。
+  final int uploaded;
+  final int total;
+
+  /// 封面上的角标：圆形半透明底 + 图标，不占文字位置。
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final all = total > 0 && uploaded >= total;
+    final icon = all ? Icons.cloud_done_rounded : Icons.cloud_outlined;
+    if (compact) {
+      return Container(
+        width: 22,
+        height: 22,
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.55),
+          shape: BoxShape.circle,
+        ),
+        child: Icon(icon, size: 14, color: Colors.white),
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 3,
+        children: [
+          Icon(icon, size: 13, color: colors.primary),
+          Text(
+            '$uploaded/$total',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              height: 1.3,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

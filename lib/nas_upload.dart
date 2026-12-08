@@ -275,12 +275,12 @@ Future<NasUploadResult> uploadToNas(
         currentSize = length;
         currentSent = 0;
         expected = math.max(expected - job.bytes + length, bytesDone + length);
-        // 本地标记和实际文件大小一致时才跳过，省掉逐集的 PROPFIND 查询。
+        // 本地标记和实际文件大小一致时可以信任：不用再问 NAS 有没有。
+        // 自动上传按标记跳过（skipUploaded）；手动上传只省掉查询，照旧覆盖上传。
         final mark = store.nasUploadMark(drama, job.episode.number);
-        if (skipUploaded &&
-            mark != null &&
-            mark.remote == relative &&
-            mark.size == length) {
+        final trusted =
+            mark != null && mark.remote == relative && mark.size == length;
+        if (trusted && skipUploaded) {
           existing++;
           bytesDone += length;
           onEvent?.call(job, NasUploadPhase.existing, '之前已上传过', length);
@@ -288,7 +288,7 @@ Future<NasUploadResult> uploadToNas(
           continue;
         }
         emit(force: true);
-        if (await client.exists(relative)) {
+        if (!trusted && await client.exists(relative)) {
           existing++;
           bytesDone += length;
           await _mark(store, drama, job.episode.number, length, relative);
