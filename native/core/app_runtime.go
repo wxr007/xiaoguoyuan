@@ -350,7 +350,7 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return nil, errors.New("应用核心尚未就绪，请重新打开应用")
 	}
 	duration := 60 * time.Second
-	if input.Action == "moveDownloads" || input.Action == "deleteAllData" {
+	if input.Action == "moveDownloads" || input.Action == "deleteAllData" || input.Action == "organizeDownloads" {
 		duration = 10 * time.Minute
 	} else if input.Action == "danmaku" {
 		duration = 10 * time.Second
@@ -431,6 +431,8 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return map[string]any{"leftover": leftover}, err
 	case "moveDownloads":
 		return engine.moveDownloads(ctx, input.Directory)
+	case "organizeDownloads":
+		return engine.organizeDownloads(ctx)
 	case "workLease":
 		count, err := engine.workLease(input.JobID, input.Command)
 		return map[string]int{"count": count}, err

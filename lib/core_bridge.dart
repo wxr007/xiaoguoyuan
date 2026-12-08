@@ -191,6 +191,8 @@ abstract class AppRepository {
   Future<({String path, String reason, int copied, int kept})> moveDownloads(
     String directory,
   ) async => throw AppFailure('当前环境不支持迁移');
+  Future<({int moved, int existing, int skipped, Map<String, String> failures})>
+  organizeDownloads() async => throw AppFailure('当前环境不支持整理已下载的视频');
   Future<int> workLease(String id, String command) async => 0;
   Future<int> cacheBytes() async => 0;
   Future<void> clearCache() async => throw AppFailure('当前环境不支持清理缓存');
@@ -599,6 +601,22 @@ class NativeRepository extends AppRepository {
   }
 
   @override
+  Future<({int moved, int existing, int skipped, Map<String, String> failures})>
+  organizeDownloads() async {
+    _downloadPermission();
+    final result = await _call({'action': 'organizeDownloads'});
+    return (
+      moved: intValue(result['moved']),
+      existing: intValue(result['existing']),
+      skipped: intValue(result['skipped']),
+      failures: {
+        for (final entry in (result['failures'] as Map? ?? const {}).entries)
+          '${entry.key}': '${entry.value}',
+      },
+    );
+  }
+
+  @override
   Future<int> workLease(String id, String command) async => intValue(
     (await _call({
       'action': 'workLease',
@@ -770,6 +788,7 @@ class NativeRepository extends AppRepository {
             'storage',
             'downloadDirectory',
             'moveDownloads',
+            'organizeDownloads',
             'workLease',
           }.contains(action)) {
         _downloadPermission();
@@ -780,7 +799,9 @@ class NativeRepository extends AppRepository {
       final body = jsonEncode(input);
       final response = await _NativeWorkers.request(body).timeout(
         Duration(
-          seconds: action == 'moveDownloads' || action == 'deleteAllData'
+          seconds: action == 'moveDownloads' ||
+                  action == 'deleteAllData' ||
+                  action == 'organizeDownloads'
               ? 620
               : action == 'danmaku'
               ? 15

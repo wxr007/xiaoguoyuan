@@ -12,7 +12,7 @@ class ResourceSettings {
     this.proxyUrl = '',
     this.catalogConcurrency = 3,
     this.downloadConcurrency = 2,
-    this.downloadBySource = false,
+    this.downloadBySource = true,
     this.warning = '',
     this.systemProxyStatus = '',
     this.sourceProxies = const {},
@@ -28,7 +28,7 @@ class ResourceSettings {
         proxyUrl: data['proxyUrl'] as String? ?? '',
         catalogConcurrency: intValue(data['catalogConcurrency']),
         downloadConcurrency: intValue(data['downloadConcurrency']),
-        downloadBySource: data['downloadBySource'] == true,
+        downloadBySource: data['downloadBySource'] != false,
         warning: data['warning'] as String? ?? '',
         systemProxyStatus: data['systemProxyStatus'] as String? ?? '',
         sourceProxies: {

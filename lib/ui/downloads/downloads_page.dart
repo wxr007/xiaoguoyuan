@@ -314,6 +314,52 @@ class _DownloadsPageState extends State<DownloadsPage>
     icon: icon ? Icons.clear_all_rounded : null,
   );
 
+  /// 把已完成的成品按「站源/剧名/第N集.mp4」重新摆放，下载记录同步更新。
+  Future<void> _organize() async {
+    if (_busy) return;
+    if (!await confirmRemoval(
+          context,
+          title: '整理已下载的视频？',
+          message:
+              '会把已完成的视频挪到「站源/剧名/第N集.mp4」，下载记录同步更新；'
+              '正在下载或转换的集不受影响。之后的新下载也会按站源分目录。',
+          action: '开始整理',
+        ) ||
+        !mounted) {
+      return;
+    }
+    final repository = AppScope.of(context).repository;
+    setState(() => _busy = true);
+    try {
+      final result = await repository.organizeDownloads();
+      if (!mounted) return;
+      final parts = <String>[
+        if (result.moved > 0) '已整理 ${result.moved} 集',
+        if (result.existing > 0) '${result.existing} 集已在分类目录',
+        if (result.skipped > 0) '跳过 ${result.skipped} 集',
+        if (result.failures.isNotEmpty) '失败 ${result.failures.length} 集',
+      ];
+      final message = parts.isEmpty ? '没有需要整理的集' : parts.join('，');
+      showMessage(
+        context,
+        result.failures.isEmpty
+            ? message
+            : '$message：${result.failures.values.first}',
+      );
+      await widget.downloads.refresh();
+    } catch (error) {
+      if (mounted) showMessage(context, '$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _organizeButton({bool icon = true}) => _textButton(
+    '整理',
+    _busy ? null : _organize,
+    icon: icon ? Icons.drive_file_move_outline : null,
+  );
+
   Future<void> _mergeSelected(_View view) async {
     final groups = [
       for (final item in view.downloaded)
@@ -677,8 +723,14 @@ class _DownloadsPageState extends State<DownloadsPage>
                         .ignore(),
                     icon: const Icon(Icons.cloud_outlined),
                   ),
-                  if (view.downloaded.isNotEmpty)
+                  if (view.downloaded.isNotEmpty) ...[
+                    IconButton(
+                      tooltip: '整理到站源目录',
+                      onPressed: _busy ? null : _organize,
+                      icon: const Icon(Icons.drive_file_move_outline),
+                    ),
                     _editButton(view, icon: false),
+                  ],
                 ],
                 if (_mergeTab) _clearMerges(icon: false),
                 if (_uploadTab) ...[
@@ -817,9 +869,14 @@ class _DownloadsPageState extends State<DownloadsPage>
                               ],
                             )
                           : _downloadedTab && view.downloaded.isNotEmpty
-                          ? KeyedSubtree(
+                          ? Row(
                               key: const ValueKey('downloaded'),
-                              child: _editButton(view),
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 8,
+                              children: [
+                                _organizeButton(),
+                                _editButton(view),
+                              ],
                             )
                           : _uploadTab
                           ? Row(

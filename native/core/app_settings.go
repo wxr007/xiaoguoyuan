@@ -32,7 +32,10 @@ type nativeSourceProxy struct {
 }
 
 func defaultResourceSettings() nativeResourceSettings {
-	return nativeResourceSettings{ProxyMode: "auto", CatalogConcurrency: 3, DownloadConcurrency: 2}
+	return nativeResourceSettings{
+		ProxyMode: "auto", CatalogConcurrency: 3, DownloadConcurrency: 2,
+		DownloadBySource: true,
+	}
 }
 
 func (settings nativeResourceSettings) validate() error {

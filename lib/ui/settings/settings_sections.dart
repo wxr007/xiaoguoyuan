@@ -446,7 +446,9 @@ class SettingsSection extends StatelessWidget {
           ),
           SwitchTile(
             title: '按站源分类保存',
-            subtitle: admin ? '新任务放入各站源的子目录，已有下载继续使用原位置' : adminOnly,
+            subtitle: admin
+                ? '新任务放入各站源的子目录；已有的可在「已下载」页点「整理」一次性挪进去'
+                : adminOnly,
             value: settings?.downloadBySource ?? false,
             onChanged: editable
                 ? (value) => _saveResource(
