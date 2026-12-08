@@ -66,6 +66,9 @@ func (manager *nativeDownloads) transferMedia(ctx context.Context, job nativeDow
 	marker := filepath.Join(directory, ".bundle")
 	previous, _ := os.ReadFile(marker)
 	if len(previous) > 0 && string(previous) != hex.EncodeToString(fingerprint[:]) {
+		if hasDownloadContent(directory) {
+			return nativeDownloadResult{}, downloadRestartError{"内容或清晰度已变化，需要重新下载"}
+		}
 		if err := os.RemoveAll(directory); err != nil {
 			return nativeDownloadResult{}, errors.New("无法替换旧的下载文件")
 		}
@@ -87,7 +90,7 @@ func (manager *nativeDownloads) transferMedia(ctx context.Context, job nativeDow
 			err = nativeDownloadWrite(target, asset.data)
 			size = int64(len(asset.data))
 		} else {
-			size, err = manager.downloadFile(ctx, asset.address, media.Referer, target, asset.key, func(received, total int64) {
+			size, err = manager.downloadFile(ctx, asset.address, media.Referer, target, asset.key, !hls, func(received, total int64) {
 				progress := 0.0
 				if total > 0 {
 					progress = min(1, float64(received)/float64(total))
@@ -140,7 +143,31 @@ func nativeDownloadRange(value string) (int64, int64, int64, bool) {
 	return start, end, total, start >= 0 && end >= start && total > end
 }
 
-func (manager *nativeDownloads) downloadFile(ctx context.Context, address, referer, target string, key bool, progress func(int64, int64)) (int64, error) {
+type downloadRestartError struct{ reason string }
+
+func (err downloadRestartError) Error() string { return err.reason }
+
+func hasDownloadContent(directory string) bool {
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if name == ".bundle" || strings.HasSuffix(name, ".json") {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && info.Size() > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (manager *nativeDownloads) downloadFile(ctx context.Context, address, referer, target string, key bool, strict bool, progress func(int64, int64)) (int64, error) {
 	var metadata nativeDownloadFileState
 	if data, err := os.ReadFile(target + ".json"); err == nil {
 		_ = json.Unmarshal(data, &metadata)
@@ -167,6 +194,9 @@ func (manager *nativeDownloads) downloadFile(ctx context.Context, address, refer
 		size, restart, err := manager.downloadFileAttempt(ctx, address, referer, target, key, offset, metadata, progress)
 		if !restart {
 			return size, err
+		}
+		if strict {
+			return 0, downloadRestartError{"源文件已变化，无法继续上次的下载"}
 		}
 		offset, metadata = 0, nativeDownloadFileState{}
 	}
@@ -217,8 +247,8 @@ func (manager *nativeDownloads) downloadFileAttempt(ctx context.Context, address
 	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
 		return 0, false, nativeDownloadError(response.StatusCode)
 	}
-	if response.StatusCode == http.StatusOK {
-		offset = 0
+	if response.StatusCode == http.StatusOK && offset > 0 {
+		return 0, true, nil
 	}
 	if encoding := response.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {
 		return 0, false, errors.New("服务器返回了压缩媒体响应，无法安全续传")

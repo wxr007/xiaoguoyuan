@@ -490,6 +490,7 @@ class DownloadJob {
     this.quality = 0,
     this.actualQuality = 0,
     this.error = '',
+    this.restartReason = '',
     this.created = 0,
     this.revision = 0,
     this.archived = false,
@@ -507,6 +508,7 @@ class DownloadJob {
   final int quality;
   final int actualQuality;
   final String error;
+  final String restartReason;
   bool get completed => state == 'completed';
   bool get active => state == 'queued' || state == 'downloading';
   bool get resumable => state == 'paused' || state == 'failed';
@@ -535,6 +537,7 @@ class DownloadJob {
     quality: intValue(value['quality']),
     actualQuality: intValue(value['actualQuality']),
     error: value['error'] as String? ?? '',
+    restartReason: value['restartReason'] as String? ?? '',
     created: intValue(value['created']),
     revision: intValue(value['revision']),
     archived: value['archived'] == true,

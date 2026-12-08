@@ -102,11 +102,38 @@ class _DownloadsPageState extends State<DownloadsPage>
     }
   }
 
-  void _control(DownloadJob job) => _run(
-    () => AppScope.of(
-      context,
-    ).repository.controlDownloads(job.active ? 'pause' : 'resume', id: job.id),
-  );
+  Future<void> _control(DownloadJob job) async {
+    final repository = AppScope.of(context).repository;
+    if (job.active) {
+      await _run(() => repository.controlDownloads('pause', id: job.id));
+      return;
+    }
+    if (job.restartReason.isNotEmpty && mounted) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('需要从头下载'),
+          content: Text(
+            '${job.restartReason}。\n\n继续将从 0 开始，之前下载的内容会被清除。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('从头下载'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+      await _run(() => repository.controlDownloads('restart', id: job.id));
+      return;
+    }
+    await _run(() => repository.controlDownloads('resume', id: job.id));
+  }
 
   void _controlAll(String command, List<DownloadJob> jobs) => _run(() async {
     final repository = AppScope.of(context).repository;

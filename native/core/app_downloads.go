@@ -36,6 +36,7 @@ type nativeDownloadJob struct {
 	Total         int64        `json:"total"`
 	Progress      float64      `json:"progress"`
 	Error         string       `json:"error,omitempty"`
+	RestartReason string       `json:"restartReason,omitempty"`
 	Created       int64        `json:"created"`
 	Revision      int64        `json:"revision,omitempty"`
 }
@@ -358,7 +359,7 @@ func (manager *nativeDownloads) control(id, action string) error {
 				job.State, job.Error, job.Archived = manager.resumeState(*job), "", false
 			}
 		}
-	case "pause", "resume", "remove", "archive", "restore":
+	case "pause", "resume", "remove", "archive", "restore", "restart":
 		job := manager.jobs[id]
 		if job == nil {
 			return errors.New("下载任务不存在，请刷新列表")
@@ -385,6 +386,11 @@ func (manager *nativeDownloads) control(id, action string) error {
 			if job.State == "paused" || job.State == "failed" {
 				job.State, job.Error, job.Archived = manager.resumeState(*job), "", false
 			}
+		case "restart":
+			if err := os.RemoveAll(manager.jobDirectory(job.nativeDownloadJob)); err != nil {
+				return errors.New("无法清理旧的下载内容")
+			}
+			job.State, job.Error, job.RestartReason = "queued", "", ""
 		case "remove":
 			job.State, job.Error = "removing", ""
 			cancelIDs = append(cancelIDs, id)
@@ -493,11 +499,17 @@ func (manager *nativeDownloads) run(ctx context.Context, job nativeDownloadJob) 
 		record.File, record.Key, record.ActualQuality = result.file, result.key, result.quality
 		record.Revision++
 		record.Error = ""
+		record.RestartReason = ""
 	case record.State == "downloading":
 		record.State = "failed"
-		if interrupted {
+		var restart downloadRestartError
+		switch {
+		case errors.As(err, &restart):
+			record.RestartReason = restart.reason
+			record.Error = restart.reason + "，确认后可从头下载"
+		case interrupted:
 			record.Error = "下载已中断，点击重试可继续"
-		} else {
+		default:
 			record.Error = PublicError(err).Error()
 		}
 	}
