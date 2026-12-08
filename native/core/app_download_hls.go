@@ -2,10 +2,9 @@ package core
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/url"
 	"path"
 	"regexp"
@@ -98,9 +97,10 @@ func nativeHLSSelect(lines []string, quality int) ([]string, int, bool) {
 	return output, best.height, true
 }
 
-func nativeDownloadAssetName(address, extension string) string {
-	digest := sha256.Sum256([]byte(address))
-	return hex.EncodeToString(digest[:16]) + extension
+// 分片与下级播放列表按序号命名：站源地址带时效签名，用地址做文件名会让每次解析都产生新文件，
+// 既无法复用已下载的分片，也会让内容指纹跟着签名一起变。
+func nativeDownloadAssetFileName(index int, extension string) string {
+	return fmt.Sprintf("%05d%s", index, extension)
 }
 
 func (manager *nativeDownloads) downloadBundle(ctx context.Context, media ProviderMedia, quality int) (nativeDownloadBundle, error) {
@@ -108,7 +108,8 @@ func (manager *nativeDownloads) downloadBundle(ctx context.Context, media Provid
 	bundle := nativeDownloadBundle{quality: media.Quality, playlists: map[string][]byte{}}
 	visited := map[string]string{}
 	pending := map[string]bool{}
-	assets := map[string]bool{}
+	names := map[string]string{}
+	playlists := 0
 	var walk func(string, string, string, int) (string, error)
 	walk = func(address, body, name string, depth int) (string, error) {
 		if err := ctx.Err(); err != nil {
@@ -122,6 +123,10 @@ func (manager *nativeDownloads) downloadBundle(ctx context.Context, media Provid
 		}
 		if depth > 6 || len(visited) > 100 {
 			return "", errors.New("播放列表嵌套过多")
+		}
+		if name == "" {
+			playlists++
+			name = fmt.Sprintf("part-%02d.m3u8", playlists)
 		}
 		pending[address] = true
 		defer delete(pending, address)
@@ -155,7 +160,7 @@ func (manager *nativeDownloads) downloadBundle(ctx context.Context, media Provid
 			}
 			resolved := parsed.ResolveReference(relative).String()
 			if playlist {
-				return walk(resolved, "", nativeDownloadAssetName(resolved, ".m3u8"), depth+1)
+				return walk(resolved, "", "", depth+1)
 			}
 			var data []byte
 			if key && len(media.HLSKey) == 16 {
@@ -187,12 +192,13 @@ func (manager *nativeDownloads) downloadBundle(ctx context.Context, media Provid
 			if key {
 				extension = ".key"
 			}
-			file := nativeDownloadAssetName(resolved, extension)
-			if !assets[file] {
-				if len(assets) >= 20000 {
+			file, seen := names[resolved]
+			if !seen {
+				if len(names) >= 20000 {
 					return "", errors.New("视频分片数量过多")
 				}
-				assets[file] = true
+				file = nativeDownloadAssetFileName(len(names)+1, extension)
+				names[resolved] = file
 				bundle.assets = append(bundle.assets, nativeDownloadAsset{address: resolved, name: file, data: data, key: key})
 			}
 			return file, nil

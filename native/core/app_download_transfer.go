@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -61,6 +62,7 @@ func (manager *nativeDownloads) transferMedia(ctx context.Context, job nativeDow
 		for _, asset := range bundle.assets {
 			identity += "\x00" + asset.name + "\x00" + string(asset.data)
 		}
+		identity += nativeDownloadPlaylistIdentity(bundle.playlists)
 	}
 	fingerprint := sha256.Sum256([]byte(identity))
 	marker := filepath.Join(directory, ".bundle")
@@ -146,6 +148,35 @@ func nativeDownloadRange(value string) (int64, int64, int64, bool) {
 type downloadRestartError struct{ reason string }
 
 func (err downloadRestartError) Error() string { return err.reason }
+
+// 播放列表已经改写成按序号命名的本地文件，签名地址不在其中；这里只取「结构」参与指纹，
+// 即分片顺序与时长、断点标记和密钥方法，避免站源重新签发地址时被判定成内容变化。
+func nativeDownloadPlaylistIdentity(playlists map[string][]byte) string {
+	names := make([]string, 0, len(playlists))
+	for name := range playlists {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var builder strings.Builder
+	for _, name := range names {
+		builder.WriteString("\x00")
+		builder.WriteString(name)
+		for _, line := range strings.Split(string(playlists[name]), "\n") {
+			text := strings.TrimSpace(line)
+			switch {
+			case strings.HasPrefix(text, "#EXTINF:"):
+				builder.WriteString("\n")
+				builder.WriteString(text)
+			case text == "#EXT-X-DISCONTINUITY", strings.HasPrefix(text, "#EXT-X-KEY:"):
+				builder.WriteString("\n")
+				builder.WriteString(text)
+			case text != "" && !strings.HasPrefix(text, "#"):
+				builder.WriteString("\n#SEG")
+			}
+		}
+	}
+	return builder.String()
+}
 
 func hasDownloadContent(directory string) bool {
 	entries, err := os.ReadDir(directory)
