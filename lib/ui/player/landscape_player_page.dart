@@ -1516,7 +1516,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
               ],
             );
             final posterWidth = landscape
-                ? math.min(constraints.maxWidth, 480)
+                ? math.min(constraints.maxWidth, 480.0)
                 : 92.0;
             final poster = SizedBox(
               width: posterWidth,
