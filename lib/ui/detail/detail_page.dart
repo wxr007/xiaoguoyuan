@@ -866,7 +866,13 @@ class _DetailPageState extends State<DetailPage> {
       ),
       child: SizedBox.fromSize(
         size: size ?? m.cover,
-        child: DramaCover(drama: drama, radius: m.coverRadius),
+        child: DramaCover(
+          drama: drama,
+          radius: m.coverRadius,
+          decodeWidth: size == null
+              ? null
+              : coverDecodeWidth(context, size.width),
+        ),
       ),
     ),
   );

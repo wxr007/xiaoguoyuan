@@ -1515,11 +1515,19 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                 ),
               ],
             );
+            final posterWidth = landscape
+                ? math.min(constraints.maxWidth, 480)
+                : 92.0;
             final poster = SizedBox(
-              width: landscape ? math.min(constraints.maxWidth, 480) : 92,
+              width: posterWidth,
               child: AspectRatio(
                 aspectRatio: landscape ? 16 / 9 : 2 / 3,
-                child: DramaCover(drama: drama, radius: 10, details: false),
+                child: DramaCover(
+                  drama: drama,
+                  radius: 10,
+                  details: false,
+                  decodeWidth: coverDecodeWidth(context, posterWidth),
+                ),
               ),
             );
             if (landscape) {

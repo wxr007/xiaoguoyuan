@@ -35,6 +35,12 @@ class VipBadge extends StatelessWidget {
   );
 }
 
+int coverDecodeWidth(BuildContext context, double width) {
+  final pixels =
+      (width * MediaQuery.devicePixelRatioOf(context) / 80).ceil() * 80;
+  return pixels < 440 ? 440 : (pixels > 1440 ? 1440 : pixels);
+}
+
 class DramaCover extends StatelessWidget {
   const DramaCover({
     super.key,
@@ -44,6 +50,7 @@ class DramaCover extends StatelessWidget {
     this.rank,
     this.showScore = false,
     this.exploreBlur = false,
+    this.decodeWidth,
   });
   final Drama drama;
   final double radius;
@@ -51,6 +58,7 @@ class DramaCover extends StatelessWidget {
   final bool exploreBlur;
   final bool showScore;
   final int? rank;
+  final int? decodeWidth;
   static const imagesDisabled = bool.fromEnvironment('DISABLE_REMOTE_IMAGES');
 
   @override
@@ -76,6 +84,7 @@ class DramaCover extends StatelessWidget {
             drama: drama,
             repository: AppScope.of(context).repository,
             placeholder: placeholder,
+            decodeWidth: decodeWidth,
           ),
       ],
     );
@@ -213,11 +222,13 @@ class CoverImage extends StatefulWidget {
     required this.repository,
     required this.placeholder,
     this.retryable = true,
+    this.decodeWidth,
   });
   final Drama drama;
   final AppRepository repository;
   final Widget placeholder;
   final bool retryable;
+  final int? decodeWidth;
 
   @override
   State<CoverImage> createState() => _CoverImageState();
@@ -302,10 +313,12 @@ class _CoverImageState extends State<CoverImage> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  int get _targetWidth => widget.decodeWidth ?? _decodeWidth;
+
   Future<void> _retry(String? path) async {
     if (path != null) {
       await ResizeImage.resizeIfNeeded(
-        _decodeWidth,
+        _targetWidth,
         null,
         FileImage(File(path)),
       ).evict();
@@ -357,7 +370,7 @@ class _CoverImageState extends State<CoverImage> {
   Widget _image(String path) => Image.file(
     File(path),
     fit: BoxFit.cover,
-    cacheWidth: _decodeWidth,
+    cacheWidth: _targetWidth,
     excludeFromSemantics: true,
     frameBuilder: fadeInFrameBuilder,
     errorBuilder: (_, _, _) => _failure(path),
