@@ -487,6 +487,9 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
   }) {
     final colors = Theme.of(context).colorScheme;
     final updater = _updater!;
+    final uploads = item == null
+        ? 0
+        : widget.store.nasUploadedCount(item.episodes);
     final header = <Widget>[
       if (item != null)
         Padding(
@@ -499,6 +502,7 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
               SourceTag(item.drama.source),
               Text(
                 '已下载 ${item.episodes.length} 集 · ${formatBytes(item.bytes)}'
+                '${uploads > 0 ? ' · NAS 已传 $uploads 集' : ''}'
                 '${item.pending > 0 ? ' · 另有 ${item.pending} 集在下载中' : ''}',
                 style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
               ),
@@ -567,6 +571,10 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     return _EpisodeList(
       header: header,
       episodes: item.episodes,
+      uploaded: {
+        for (final job in item.episodes)
+          if (widget.store.nasUploaded(job)) job.id,
+      },
       watched: widget.store.watched(item.drama.id)?.episode,
       selection: selection,
       inset: inset,
@@ -586,6 +594,7 @@ class _EpisodeList extends StatefulWidget {
   const _EpisodeList({
     required this.header,
     required this.episodes,
+    required this.uploaded,
     required this.watched,
     required this.selection,
     required this.inset,
@@ -595,6 +604,7 @@ class _EpisodeList extends StatefulWidget {
   });
   final List<Widget> header;
   final List<DownloadJob> episodes;
+  final Set<String> uploaded;
   final int? watched;
   final Set<String>? selection;
   final double inset;
@@ -799,6 +809,7 @@ class _EpisodeListState extends State<_EpisodeList> {
                 return _EpisodeCard(
                   key: ValueKey(job.id),
                   job: job,
+                  uploaded: widget.uploaded.contains(job.id),
                   watching: !selecting && job.episode.number == widget.watched,
                   selected: selection?.contains(job.id),
                   onTap: selecting
@@ -931,12 +942,14 @@ class _EpisodeCard extends StatelessWidget {
   const _EpisodeCard({
     super.key,
     required this.job,
+    required this.uploaded,
     required this.watching,
     required this.selected,
     required this.onTap,
     this.onLongPress,
   });
   final DownloadJob job;
+  final bool uploaded;
   final bool watching;
   final bool? selected;
   final VoidCallback onTap;
@@ -954,6 +967,7 @@ class _EpisodeCard extends StatelessWidget {
       checked: selected,
       label:
           '第 ${episode.number} 集${episode.vip ? '，VIP' : ''}'
+          '${uploaded ? '，已上传 NAS' : ''}'
           '${watching ? '，看到这里' : ''}，$meta',
       excludeSemantics: true,
       child: FocusRing(
@@ -994,6 +1008,12 @@ class _EpisodeCard extends StatelessWidget {
                               ),
                             ),
                             if (episode.vip) const VipBadge(),
+                            if (uploaded)
+                              Icon(
+                                Icons.cloud_done_rounded,
+                                size: 14,
+                                color: colors.primary,
+                              ),
                             if (watching)
                               Flexible(
                                 child: Text(

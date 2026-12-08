@@ -7,6 +7,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'core_bridge.dart';
 import 'diary_service.dart';
 import 'app_build.dart';
+import 'nas_upload_channel.dart';
 
 @pragma('vm:entry-point')
 void downloadServiceEntry() {
@@ -81,10 +82,11 @@ class DownloadTaskHandler extends TaskHandler {
     if (_polling) return;
     _polling = true;
     try {
+      final upload = await NasUploadChannel.readActive();
       final jobs = await repository.downloads();
       final active = jobs.where((job) => job.active).toList();
       final work = await repository.workLease('', '');
-      if (active.isEmpty && work == 0) {
+      if (active.isEmpty && work == 0 && upload == null) {
         _idle++;
         if (_idle >= 5) {
           await FlutterForegroundTask.stopService();
@@ -95,15 +97,19 @@ class DownloadTaskHandler extends TaskHandler {
       }
       final bytes = active.fold<int>(0, (total, job) => total + job.bytes);
       final converting = jobs.where((job) => job.converting).length;
+      final text = active.isNotEmpty
+          ? '${active.length} 集下载中 · ${(bytes / 1048576).toStringAsFixed(1)} MB'
+          : upload != null
+          ? '正在上传到 NAS · ${(upload.percent * 100).round()}%'
+                '${upload.total > 0 ? '（${upload.done}/${upload.total} 集）' : ''}'
+          : work > 0 && converting > 0
+          ? '$converting 集正在处理'
+          : work > 0
+          ? '正在合并或迁移本地视频'
+          : '下载已完成或暂停';
       await FlutterForegroundTask.updateService(
         notificationTitle: appName,
-        notificationText: active.isNotEmpty
-            ? '${active.length} 集下载中 · ${(bytes / 1048576).toStringAsFixed(1)} MB'
-            : work > 0 && converting > 0
-            ? '$converting 集正在处理'
-            : work > 0
-            ? '正在合并或迁移本地视频'
-            : '下载已完成或暂停',
+        notificationText: text,
       );
     } catch (_) {
       await FlutterForegroundTask.updateService(

@@ -253,6 +253,14 @@ class _NasViewState extends State<NasView> {
                   ? null
                   : (value) => widget.store.setNasAutoUpload(value),
             ),
+            SwitchListTile(
+              title: const Text('跳过已上传的集'),
+              subtitle: const Text('按本地记录判断，不再逐集查询 NAS'),
+              value: widget.store.nasSkipUploaded,
+              onChanged: _busy
+                  ? null
+                  : (value) => widget.store.setNasSkipUploaded(value),
+            ),
           ],
         ),
         Padding(

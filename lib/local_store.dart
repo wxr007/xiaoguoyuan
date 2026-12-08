@@ -13,6 +13,7 @@ import 'local_files.dart';
 import 'local_profiles.dart';
 import 'local_snapshot.dart';
 import 'models.dart';
+import 'nas_upload_mark.dart';
 import 'playback_preferences.dart';
 import 'theme_color.dart';
 
@@ -74,6 +75,7 @@ class LocalStore extends ChangeNotifier {
   final Map<String, WatchEntry> _history = {};
   final Map<String, Drama> _favorites = {};
   final Map<String, FollowState> _followStates = {};
+  final Map<String, NasUploadMark> _nasUploads = {};
   Map<String, FollowCheck> _followChecks = {};
   Map<String, Object?> _settings = {};
   Map<String, Object?> _userSettings = {};
@@ -229,11 +231,17 @@ class LocalStore extends ChangeNotifier {
     _history.clear();
     _favorites.clear();
     _followStates.clear();
+    _nasUploads.clear();
     _followChecks = {};
     _userSettings = {};
     if (_configurationError != null) return;
     final id = _current;
     _userSettings = await _readMap(_userFile(id, 'settings'));
+    final uploads = _map(await _readFile(_userFile(id, 'nasUploads')));
+    for (final entry in uploads.entries) {
+      final mark = NasUploadMark.fromJson(entry.value);
+      if (mark != null) _nasUploads[entry.key] = mark;
+    }
     for (final row in _rows(await _readFile(_userFile(id, 'history')))) {
       try {
         final entry = WatchEntry.fromJson(row);
@@ -293,6 +301,7 @@ class LocalStore extends ChangeNotifier {
     _history.clear();
     _favorites.clear();
     _followStates.clear();
+    _nasUploads.clear();
     _followChecks = {};
     _userSettings = {};
     _epoch++;
@@ -508,7 +517,43 @@ class LocalStore extends ChangeNotifier {
   String get nasPassword => _text('nasPassword');
   String get nasRoot => _text('nasRoot');
   bool get nasAutoUpload => _flag('nasAutoUpload', false);
+  bool get nasSkipUploaded => _flag('nasSkipUploaded', true);
   bool get nasConfigured => nasUrl.trim().isNotEmpty;
+
+  /// 本地记录的上传标记；文件大小变了（重下、重转）就算作没传过。
+  NasUploadMark? nasUploadMark(Drama drama, int number) {
+    if (locked) return null;
+    return _nasUploads[NasUploadMark.keyOf(drama.source, drama.id, number)];
+  }
+
+  bool nasUploaded(DownloadJob job) =>
+      nasUploadMark(job.drama, job.episode.number) != null;
+
+  int nasUploadedCount(Iterable<DownloadJob> jobs) =>
+      jobs.where(nasUploaded).length;
+
+  Future<void> markNasUpload(Drama drama, int number, NasUploadMark mark) {
+    final epoch = _epoch;
+    return _queue(() async {
+      if (locked || epoch != _epoch) return;
+      final key = NasUploadMark.keyOf(drama.source, drama.id, number);
+      final current = _nasUploads[key];
+      if (current != null &&
+          current.size == mark.size &&
+          current.remote == mark.remote) {
+        return;
+      }
+      final next = {..._nasUploads, key: mark};
+      await _write(_userFile(_current, 'nasUploads'), {
+        for (final entry in next.entries) entry.key: entry.value.toJson(),
+      });
+      _nasUploads
+        ..clear()
+        ..addAll(next);
+      _notify();
+    });
+  }
+
   Set<String> get landscapeSources => {
     for (final value in (_settings['landscapeSources'] as List? ?? const []))
       if (value is String && value.isNotEmpty) value,
@@ -655,6 +700,8 @@ class LocalStore extends ChangeNotifier {
   });
   Future<void> setNasAutoUpload(bool value) =>
       _setting('nasAutoUpload', value);
+  Future<void> setNasSkipUploaded(bool value) =>
+      _setting('nasSkipUploaded', value);
   Future<void> setFollowSystemColor(bool value) =>
       _setting('followSystemColor', value);
   Future<void> setThemeColor(ThemeColor value) =>

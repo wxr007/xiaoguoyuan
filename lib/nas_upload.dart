@@ -1,10 +1,18 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'core_bridge.dart';
 import 'download_merge.dart';
 import 'local_store.dart';
 import 'models.dart';
+import 'nas_upload_mark.dart';
 import 'webdav_client.dart';
+
+/// 一集在上传过程中的阶段，用于在「上传」列表里逐条显示状态。
+enum NasUploadPhase { start, existing, uploaded, skipped, failed }
+
+typedef NasUploadEventCallback =
+    void Function(DownloadJob job, NasUploadPhase phase, String message, int bytes);
 
 class NasUploadResult {
   const NasUploadResult({
@@ -12,14 +20,61 @@ class NasUploadResult {
     required this.existing,
     required this.skipped,
     required this.failures,
+    this.cancelled = false,
+    this.bytes = 0,
   });
 
   final int uploaded;
   final int existing;
   final int skipped;
   final Map<String, String> failures;
+  final bool cancelled;
+  final int bytes;
 
   bool get ok => failures.isEmpty;
+}
+
+/// 一次批量上传的进度：既有整批的字节百分比，也有当前这一集的百分比。
+class NasUploadProgress {
+  const NasUploadProgress({
+    required this.done,
+    required this.total,
+    required this.label,
+    required this.sent,
+    required this.size,
+    required this.bytesDone,
+    required this.bytesTotal,
+  });
+
+  /// 已处理完的集数（含跳过、已存在）。
+  final int done;
+
+  /// 本次要处理的集数。
+  final int total;
+
+  /// 当前这一集的标题。
+  final String label;
+
+  /// 当前这一集已发出的字节数。
+  final int sent;
+
+  /// 当前这一集的总字节数。
+  final int size;
+
+  /// 整批已完成的字节数（含当前集已发送的部分）。
+  final int bytesDone;
+
+  /// 整批的字节总数；未知时按集数估算。
+  final int bytesTotal;
+
+  double get percent => bytesTotal > 0
+      ? (bytesDone / bytesTotal).clamp(0.0, 1.0)
+      : total > 0
+      ? (done / total).clamp(0.0, 1.0)
+      : 0.0;
+
+  double get currentPercent =>
+      size > 0 ? (sent / size).clamp(0.0, 1.0) : 0.0;
 }
 
 String nasFolder(Drama drama) => safeFileName(drama.title);
@@ -95,13 +150,18 @@ Future<NasUploadResult> uploadToNas(
   AppRepository repository,
   LocalStore store,
   List<DownloadJob> jobs, {
-  void Function(int done, int total, String label)? onProgress,
+  bool skipUploaded = true,
+  bool Function()? cancelled,
+  void Function(NasUploadProgress progress)? onProgress,
+  NasUploadEventCallback? onEvent,
 }) async {
   final client = nasClient(store);
   if (client == null) throw WebDavException('请先在设置中配置 NAS 地址');
   var uploaded = 0;
   var existing = 0;
   var skipped = 0;
+  var bytes = 0;
+  var stopped = false;
   final failures = <String, String>{};
 
   final groups = <String, List<DownloadJob>>{};
@@ -109,8 +169,40 @@ Future<NasUploadResult> uploadToNas(
     groups.putIfAbsent(job.drama.id, () => <DownloadJob>[]).add(job);
   }
 
+  // 预估总量用下载记录里的成品大小，实际读取到文件后再校正。
+  var expected = 0;
+  for (final job in jobs) {
+    if (job.state == 'completed') expected += job.bytes;
+  }
   var done = 0;
+  var bytesDone = 0;
+  var currentLabel = '';
+  var currentSent = 0;
+  var currentSize = 0;
+  var lastEmit = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void emit({bool force = false}) {
+    final now = DateTime.now();
+    if (!force && now.difference(lastEmit).inMilliseconds < 200) return;
+    lastEmit = now;
+    onProgress?.call(
+      NasUploadProgress(
+        done: done,
+        total: jobs.length,
+        label: currentLabel,
+        sent: currentSent,
+        size: currentSize,
+        bytesDone: bytesDone + currentSent,
+        bytesTotal: math.max(expected, bytesDone + currentSize),
+      ),
+    );
+  }
+
   for (final group in groups.values) {
+    if (cancelled?.call() ?? false) {
+      stopped = true;
+      break;
+    }
     final drama = group.first.drama;
     try {
       await client.ensureDirectory(nasSeasonFolder(drama));
@@ -119,7 +211,7 @@ Future<NasUploadResult> uploadToNas(
         failures['${drama.title} 第 ${job.episode.number} 集'] = '$error';
       }
       done += group.length;
-      onProgress?.call(done, jobs.length, drama.title);
+      emit(force: true);
       continue;
     }
 
@@ -134,55 +226,139 @@ Future<NasUploadResult> uploadToNas(
 
     try {
       final episodes = group.length;
-      final bytes = group.fold<int>(0, (sum, job) => sum + job.bytes);
+      final groupBytes = group.fold<int>(0, (sum, job) => sum + job.bytes);
       final source = SourceSite.byId(drama.source).name;
       await client.uploadText(
         nasNfoPath(drama),
         nasShowNfo(
           drama,
           episodes: episodes,
-          bytes: bytes,
+          bytes: groupBytes,
           source: source,
         ),
       );
     } catch (_) {}
 
     for (final job in group) {
+      if (cancelled?.call() ?? false) {
+        stopped = true;
+        break;
+      }
       final label = '${drama.title} 第 ${job.episode.number} 集';
-      onProgress?.call(done, jobs.length, label);
-      done++;
+      currentLabel = label;
+      currentSent = 0;
+      currentSize = 0;
+      onEvent?.call(job, NasUploadPhase.start, '', 0);
+      emit(force: true);
       try {
         if (job.state != 'completed') {
           skipped++;
-          continue;
-        }
-        final relative = nasRelativePath(drama, job.episode.number);
-        if (await client.exists(relative)) {
-          existing++;
+          onEvent?.call(job, NasUploadPhase.skipped, '还没下载完成', 0);
           continue;
         }
         final plan = await repository.localPlayback(drama, job.episode);
         if (plan == null || !plan.local) {
           skipped++;
+          expected -= job.bytes;
+          onEvent?.call(job, NasUploadPhase.skipped, '找不到本地视频', 0);
           continue;
         }
         final file = File(plan.url);
         if (!await file.exists()) {
           skipped++;
+          expected -= job.bytes;
+          onEvent?.call(job, NasUploadPhase.skipped, '找不到本地视频', 0);
           continue;
         }
-        await client.uploadFile(relative, file);
+        final length = await file.length();
+        final relative = nasRelativePath(drama, job.episode.number);
+        currentSize = length;
+        currentSent = 0;
+        expected = math.max(expected - job.bytes + length, bytesDone + length);
+        // 本地标记和实际文件大小一致时才跳过，省掉逐集的 PROPFIND 查询。
+        final mark = store.nasUploadMark(drama, job.episode.number);
+        if (skipUploaded &&
+            mark != null &&
+            mark.remote == relative &&
+            mark.size == length) {
+          existing++;
+          bytesDone += length;
+          onEvent?.call(job, NasUploadPhase.existing, '之前已上传过', length);
+          emit(force: true);
+          continue;
+        }
+        emit(force: true);
+        if (await client.exists(relative)) {
+          existing++;
+          bytesDone += length;
+          await _mark(store, drama, job.episode.number, length, relative);
+          onEvent?.call(job, NasUploadPhase.existing, 'NAS 上已经有这一集', length);
+          emit(force: true);
+          continue;
+        }
+        await client.uploadFile(
+          relative,
+          file,
+          onProgress: (sent, total) {
+            currentSent = sent;
+            if (total > 0) currentSize = total;
+            emit();
+          },
+        );
         uploaded++;
+        bytes++;
+        bytesDone += length;
+        currentSent = 0;
+        currentSize = 0;
+        await _mark(store, drama, job.episode.number, length, relative);
+        onEvent?.call(job, NasUploadPhase.uploaded, '', length);
+        emit(force: true);
       } catch (error) {
         failures[label] = '$error';
+        onEvent?.call(job, NasUploadPhase.failed, '$error', 0);
+      } finally {
+        done++;
       }
     }
+    if (stopped) break;
   }
-  onProgress?.call(jobs.length, jobs.length, '');
+
+  currentLabel = '';
+  currentSent = 0;
+  currentSize = 0;
+  if (!stopped) {
+    done = jobs.length;
+    bytesDone = math.max(bytesDone, expected);
+    expected = bytesDone;
+  }
+  lastEmit = DateTime.fromMillisecondsSinceEpoch(0);
+  emit(force: true);
   return NasUploadResult(
     uploaded: uploaded,
     existing: existing,
     skipped: skipped,
     failures: failures,
+    cancelled: stopped,
+    bytes: bytes,
   );
+}
+
+Future<void> _mark(
+  LocalStore store,
+  Drama drama,
+  int number,
+  int size,
+  String remote,
+) async {
+  try {
+    await store.markNasUpload(
+      drama,
+      number,
+      NasUploadMark(
+        size: size,
+        remote: remote,
+        at: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+  } catch (_) {}
 }

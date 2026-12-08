@@ -4,11 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../../download_collections.dart';
 import '../../download_converter.dart';
-import '../../nas_upload.dart';
 import '../../download_overview.dart';
 import '../../local_store.dart';
 import '../../merge_queue.dart';
 import '../../models.dart';
+import '../../nas_upload_task.dart';
 import '../../source_modules.dart';
 import '../app_scope.dart';
 import '../shell/app_shell.dart';
@@ -51,16 +51,17 @@ class DownloadsPage extends StatefulWidget {
 
 class _DownloadsPageState extends State<DownloadsPage>
     with SingleTickerProviderStateMixin {
-  late final _tabs = TabController(length: 3, vsync: this)
+  late final _tabs = TabController(length: 4, vsync: this)
     ..addListener(_tabChanged);
-  final _sources = ['', '', ''];
+  final _sources = ['', '', '', ''];
   Set<String>? _selection;
   bool _busy = false;
   final _enteredJobs = <Object>{};
 
   bool get _pendingTab => _tabs.index == 0;
   bool get _downloadedTab => _tabs.index == 1;
-  bool get _mergeTab => _tabs.index == 2;
+  bool get _uploadTab => _tabs.index == 2;
+  bool get _mergeTab => _tabs.index == 3;
 
   @override
   void initState() {
@@ -165,7 +166,7 @@ class _DownloadsPageState extends State<DownloadsPage>
 
   _View _viewFor(int index) {
     final jobs = widget.downloads.jobs;
-    final sources = index == 2
+    final sources = index >= 2
         ? const <SourceSite>[]
         : downloadSources(
             index == 0
@@ -205,6 +206,7 @@ class _DownloadsPageState extends State<DownloadsPage>
   Widget _page(BuildContext context, int index, _View view) => switch (index) {
     0 => _pendingList(context, view),
     1 => _downloadedGrid(context, view),
+    2 => _uploadList(context),
     _ => _mergeList(context),
   };
 
@@ -215,6 +217,7 @@ class _DownloadsPageState extends State<DownloadsPage>
       widget.downloads,
       widget.converter,
       widget.merges,
+      NasUploadTask.instance,
       _tabs,
     ]),
     builder: (context, _) {
@@ -435,7 +438,7 @@ class _DownloadsPageState extends State<DownloadsPage>
     }
   }
 
-  Future<void> _uploadSelected(_View view) async {
+  void _uploadSelected(_View view) {
     final jobs = [
       for (final item in view.downloaded)
         if (view.selection!.contains(item.drama.id)) ...item.episodes,
@@ -447,80 +450,105 @@ class _DownloadsPageState extends State<DownloadsPage>
       );
       return;
     }
-    final progress = ValueNotifier<(int, int, String)>(
-      (0, jobs.length, '准备上传'),
+    NasUploadTask.instance.enqueue(
+      repository: AppScope.of(context).repository,
+      store: widget.store,
+      jobs: jobs,
+      skipUploaded: widget.store.nasSkipUploaded,
     );
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => PopScope(
-          canPop: false,
-          child: AlertDialog(
-            title: const Text('上传到 NAS'),
-            content: ValueListenableBuilder<(int, int, String)>(
-              valueListenable: progress,
-              builder: (context, value, _) => Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 12,
+    setState(() => _selection = null);
+    _tabs.animateTo(2);
+  }
+
+  Widget _clearUploads({bool icon = true}) {
+    final task = NasUploadTask.instance;
+    return _textButton(
+      '清除已结束',
+      task.items.any((item) => item.finished) ? task.clearFinished : null,
+      icon: icon ? Icons.clear_all_rounded : null,
+    );
+  }
+
+  Widget _stopUploads({bool icon = true}) {
+    final task = NasUploadTask.instance;
+    return _textButton(
+      task.cancelled ? '正在停止…' : '中止',
+      task.running && !task.cancelled ? task.cancel : null,
+      icon: icon ? Icons.stop_circle_outlined : null,
+    );
+  }
+
+  Widget _uploadList(BuildContext context) {
+    final task = NasUploadTask.instance;
+    if (task.items.isEmpty) {
+      return const StatusView(
+        title: '没有上传任务',
+        message: '在「已下载」点「编辑」，选中剧集后点云朵按钮上传到 NAS',
+        icon: Icons.cloud_upload_outlined,
+      );
+    }
+    final inset = AppScope.formFactorOf(context) == FormFactor.phone
+        ? 16.0
+        : 24.0;
+    final counts = <NasUploadState, int>{};
+    for (final item in task.items) {
+      counts[item.state] = (counts[item.state] ?? 0) + 1;
+    }
+    final summary = [
+      if (task.running) '${(task.percent * 100).round()}%',
+      for (final (state, label) in const [
+        (NasUploadState.uploading, '上传中'),
+        (NasUploadState.queued, '等待'),
+        (NasUploadState.uploaded, '已上传'),
+        (NasUploadState.existing, 'NAS 已有'),
+        (NasUploadState.skipped, '跳过'),
+        (NasUploadState.failed, '失败'),
+        (NasUploadState.cancelled, '中止'),
+      ])
+        if (counts[state] case final count?) '$label $count',
+    ].join(' · ');
+    // 正在排队/上传的按顺序排在前面，已结束的放后面、最新的在上面。
+    final items = [
+      ...task.items.where((item) => !item.finished),
+      ...task.items.where((item) => item.finished).toList().reversed,
+    ];
+    return ListView.separated(
+      padding: EdgeInsets.fromLTRB(inset, 8, inset, 32),
+      itemCount: items.length + 1,
+      separatorBuilder: (_, index) => SizedBox(height: index == 0 ? 4 : 8),
+      itemBuilder: (context, index) => index == 0
+          ? Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 6,
                 children: [
-                  LinearProgressIndicator(
-                    value: value.$2 == 0
-                        ? null
-                        : (value.$1 / value.$2).clamp(0, 1),
-                  ),
-                  Text('${value.$1} / ${value.$2}'),
                   Text(
-                    value.$3,
-                    maxLines: 2,
+                    summary,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
+                  if (task.running)
+                    LinearProgressIndicator(
+                      value: task.percent,
+                      minHeight: 4,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                 ],
               ),
+            )
+          : _UploadRow(
+              key: ValueKey(items[index - 1].id),
+              item: items[index - 1],
+              onRetry: items[index - 1].finished
+                  ? () => task.retry(items[index - 1])
+                  : null,
             ),
-          ),
-        ),
-      ).then((_) {}),
     );
-    setState(() => _busy = true);
-    try {
-      final result = await uploadToNas(
-        AppScope.of(context).repository,
-        widget.store,
-        jobs,
-        onProgress: (done, total, label) {
-          progress.value = (done, total, label);
-        },
-      );
-      if (mounted) Navigator.of(context, rootNavigator: true).pop();
-      if (!mounted) return;
-      final parts = <String>[
-        '已上传 ${result.uploaded} 集',
-        if (result.existing > 0) '已存在 ${result.existing} 集',
-        if (result.skipped > 0) '跳过 ${result.skipped} 集',
-        if (result.failures.isNotEmpty) '失败 ${result.failures.length} 集',
-      ];
-      final message =
-          parts.join('，') +
-          (result.failures.isEmpty
-              ? ''
-              : '：${result.failures.values.first}');
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
-      if (result.uploaded > 0) setState(() => _selection = null);
-    } catch (error) {
-      if (mounted) {
-        Navigator.of(context, rootNavigator: true).pop();
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$error')));
-      }
-    } finally {
-      Future<void>.delayed(const Duration(seconds: 1), progress.dispose);
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   Widget _removeSelectedButton(_View view) {
@@ -579,6 +607,7 @@ class _DownloadsPageState extends State<DownloadsPage>
   Widget _tabBar(double inset) {
     final pending = pendingDownloads(widget.downloads.jobs).length;
     final downloaded = downloadedDramas(widget.downloads.jobs).length;
+    final uploading = NasUploadTask.instance.active;
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: inset),
       child: TabBar(
@@ -593,6 +622,7 @@ class _DownloadsPageState extends State<DownloadsPage>
         tabs: [
           Tab(text: pending == 0 ? '下载中' : '下载中 $pending'),
           Tab(text: downloaded == 0 ? '已下载' : '已下载 $downloaded'),
+          Tab(text: uploading == 0 ? '上传' : '上传 $uploading'),
           Tab(
             text: widget.merges.active == 0
                 ? '合并'
@@ -650,6 +680,17 @@ class _DownloadsPageState extends State<DownloadsPage>
                     _editButton(view, icon: false),
                 ],
                 if (_mergeTab) _clearMerges(icon: false),
+                if (_uploadTab) ...[
+                  if (NasUploadTask.instance.running)
+                    IconButton(
+                      tooltip: '中止上传',
+                      onPressed: NasUploadTask.instance.cancelled
+                          ? null
+                          : NasUploadTask.instance.cancel,
+                      icon: const Icon(Icons.stop_circle_outlined),
+                    ),
+                  _clearUploads(icon: false),
+                ],
                 const SizedBox(width: 8),
               ],
               bottom: PreferredSize(
@@ -742,7 +783,10 @@ class _DownloadsPageState extends State<DownloadsPage>
                       ),
                     ),
                   ),
-                  if (view.selection != null || _editable(view) || _mergeTab)
+                  if (view.selection != null ||
+                      _editable(view) ||
+                      _mergeTab ||
+                      _uploadTab && NasUploadTask.instance.items.isNotEmpty)
                     FadeSwitcher(
                       duration: Motion.short,
                       alignment: AlignmentDirectional.centerEnd,
@@ -775,6 +819,17 @@ class _DownloadsPageState extends State<DownloadsPage>
                           ? KeyedSubtree(
                               key: const ValueKey('downloaded'),
                               child: _editButton(view),
+                            )
+                          : _uploadTab
+                          ? Row(
+                              key: const ValueKey('uploads'),
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 8,
+                              children: [
+                                if (NasUploadTask.instance.running)
+                                  _stopUploads(),
+                                _clearUploads(),
+                              ],
                             )
                           : _mergeTab
                           ? KeyedSubtree(
@@ -994,6 +1049,7 @@ class _DownloadsPageState extends State<DownloadsPage>
           itemCount: view.downloaded.length,
           itemBuilder: (context, index) {
             final item = view.downloaded[index];
+            final uploaded = widget.store.nasUploadedCount(item.episodes);
             return Focus(
               key: ValueKey(item.drama.id),
               canRequestFocus: false,
@@ -1006,9 +1062,16 @@ class _DownloadsPageState extends State<DownloadsPage>
                 landscape: landscape,
                 progress: null,
                 caption:
-                    '${item.episodes.length} 集 · ${formatBytes(item.bytes)}',
+                    '${item.episodes.length} 集 · ${formatBytes(item.bytes)}'
+                    '${uploaded > 0 ? ' · NAS $uploaded/${item.episodes.length}' : ''}',
                 tag: SourceSite.byId(item.drama.source).name,
-                badge: item.pending > 0 ? '${item.pending} 集下载中' : null,
+                badge: item.pending > 0
+                    ? '${item.pending} 集下载中'
+                    : uploaded >= item.episodes.length && uploaded > 0
+                    ? 'NAS 已同步'
+                    : uploaded > 0
+                    ? '$uploaded 集已上传'
+                    : null,
                 selected: view.selection?.contains(item.drama.id),
                 onTap: view.selection != null
                     ? () => _toggle(item.drama.id)
@@ -1323,6 +1386,142 @@ class _MergeRow extends StatelessWidget {
                   ),
                 ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UploadRow extends StatelessWidget {
+  const _UploadRow({super.key, required this.item, required this.onRetry});
+
+  final NasUploadItem item;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final uploading = item.state == NasUploadState.uploading;
+    final failed = item.state == NasUploadState.failed;
+    final retryable = failed || item.state == NasUploadState.cancelled;
+    final secondary = TextStyle(fontSize: 12, color: colors.onSurfaceVariant);
+    final detail = item.message.isNotEmpty
+        ? item.message
+        : item.size > 0 && item.state != NasUploadState.queued
+        ? '${formatBytes(item.sent)} / ${formatBytes(item.size)}'
+        : item.job.bytes > 0
+        ? formatBytes(item.job.bytes)
+        : '';
+    return Semantics(
+      label: '${item.title}，${item.stateLabel}'
+          '${detail.isEmpty ? '' : '，$detail'}',
+      child: FocusRing(
+        radius: 16,
+        child: Material(
+          color: colors.surfaceContainer,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              spacing: 16,
+              children: [
+                SizedBox(
+                  width: 48,
+                  height: 72,
+                  child: DramaCover(
+                    drama: item.drama,
+                    radius: 8,
+                    details: false,
+                  ),
+                ),
+                Expanded(
+                  child: ExcludeSemantics(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 6,
+                      children: [
+                        Row(
+                          spacing: 8,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                item.drama.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '第 ${item.number} 集',
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                            SourceTag(item.drama.source),
+                          ],
+                        ),
+                        LinearProgressIndicator(
+                          value: item.progress,
+                          minHeight: 4,
+                          borderRadius: BorderRadius.circular(2),
+                          color: uploading
+                              ? null
+                              : item.succeeded
+                              ? colors.primary
+                              : colors.outline,
+                        ),
+                        Row(
+                          spacing: 12,
+                          children: [
+                            Text(
+                              uploading && item.size > 0
+                                  ? '${item.stateLabel} '
+                                        '${(item.progress * 100).round()}%'
+                                  : item.stateLabel,
+                              style: secondary.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: failed
+                                    ? colors.error
+                                    : uploading ||
+                                          item.state ==
+                                              NasUploadState.uploaded
+                                    ? colors.primary
+                                    : null,
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                detail,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: secondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (retryable && onRetry != null)
+                  FocusRing(
+                    radius: 20,
+                    child: IconButton.filledTonal(
+                      tooltip: '重新上传',
+                      onPressed: onRetry,
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
