@@ -41,6 +41,94 @@ int coverDecodeWidth(BuildContext context, double width) {
   return pixels < 440 ? 440 : (pixels > 1440 ? 1440 : pixels);
 }
 
+final _coverRatios = <String, double>{};
+
+Future<double?> coverAspect(String path) async {
+  final cached = _coverRatios[path];
+  if (cached != null) return cached;
+  try {
+    final buffer = await ImmutableBuffer.fromUint8List(
+      await File(path).readAsBytes(),
+    );
+    final descriptor = await ImageDescriptor.encoded(buffer);
+    try {
+      final ratio = descriptor.width / descriptor.height;
+      if (ratio <= 0) return null;
+      _coverRatios[path] = ratio;
+      return ratio;
+    } finally {
+      descriptor.dispose();
+      buffer.dispose();
+    }
+  } catch (_) {
+    return null;
+  }
+}
+
+class CoverAspect extends StatefulWidget {
+  const CoverAspect({
+    super.key,
+    required this.drama,
+    required this.builder,
+    this.fallback = 2 / 3,
+  });
+  final Drama drama;
+  final Widget Function(BuildContext context, double ratio) builder;
+  final double fallback;
+
+  @override
+  State<CoverAspect> createState() => _CoverAspectState();
+}
+
+class _CoverAspectState extends State<CoverAspect> {
+  double? _ratio;
+  String _key = '';
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant CoverAspect oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.drama.id != widget.drama.id ||
+        oldWidget.drama.cover != widget.drama.cover) {
+      _ratio = null;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final drama = widget.drama;
+    final key = '${drama.id}\u0000${drama.cover}';
+    _key = key;
+    final repository = AppScope.of(context).repository;
+    var path = repository.knownCover(drama);
+    if (path == null) {
+      try {
+        path = await repository.cover(drama);
+      } catch (_) {
+        return;
+      }
+    } else if (_coverRatios[path] case final cached?) {
+      _ratio = cached;
+      return;
+    }
+    final ratio = await coverAspect(path);
+    if (!mounted || _key != key || ratio == null || ratio == _ratio) return;
+    setState(() => _ratio = ratio);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, _ratio ?? widget.fallback);
+}
+
 class DramaCover extends StatelessWidget {
   const DramaCover({
     super.key,

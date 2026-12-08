@@ -1469,80 +1469,83 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
       if (drama.category.isNotEmpty) drama.category,
     ];
     final description = drama.description.trim();
-    final landscape = widget.store.landscapeCover(drama.source);
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
         LayoutBuilder(
-          builder: (context, constraints) {
-            final headline = Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          drama.title,
-                          style: const TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w800,
+          builder: (context, constraints) => CoverAspect(
+            drama: drama,
+            builder: (context, ratio) {
+              final headline = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            drama.title,
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    Transform.translate(
-                      offset: const Offset(8, 0),
-                      child: FollowIcon(
-                        store: widget.store,
-                        drama: drama,
-                        color: colors.onSurfaceVariant,
-                        activeColor: colors.primary,
-                        extent: 44,
+                      Transform.translate(
+                        offset: const Offset(8, 0),
+                        child: FollowIcon(
+                          store: widget.store,
+                          drama: drama,
+                          color: colors.onSurfaceVariant,
+                          activeColor: colors.primary,
+                          extent: 44,
+                        ),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    meta.join(' · '),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: colors.onSurfaceVariant,
                     ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  meta.join(' · '),
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: colors.onSurfaceVariant,
+                  ),
+                ],
+              );
+              final horizontal = ratio > 1;
+              final posterWidth = horizontal
+                  ? math.min(constraints.maxWidth, 480.0)
+                  : 92.0;
+              final poster = SizedBox(
+                width: posterWidth,
+                child: AspectRatio(
+                  aspectRatio: ratio,
+                  child: DramaCover(
+                    drama: drama,
+                    radius: 10,
+                    details: false,
+                    decodeWidth: coverDecodeWidth(context, posterWidth),
                   ),
                 ),
-              ],
-            );
-            final posterWidth = landscape
-                ? math.min(constraints.maxWidth, 480.0)
-                : 92.0;
-            final poster = SizedBox(
-              width: posterWidth,
-              child: AspectRatio(
-                aspectRatio: landscape ? 16 / 9 : 2 / 3,
-                child: DramaCover(
-                  drama: drama,
-                  radius: 10,
-                  details: false,
-                  decodeWidth: coverDecodeWidth(context, posterWidth),
-                ),
-              ),
-            );
-            if (landscape) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 12,
-                children: [poster, headline],
               );
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              spacing: 14,
-              children: [poster, Expanded(child: headline)],
-            );
-          },
+              if (horizontal) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 12,
+                  children: [poster, headline],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                spacing: 14,
+                children: [poster, Expanded(child: headline)],
+              );
+            },
+          ),
         ),
         const SizedBox(height: 12),
         Text(

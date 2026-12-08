@@ -541,13 +541,16 @@ class _DetailPageState extends State<DetailPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       LayoutBuilder(
-                        builder: (context, constraints) => _headerBlock(
-                          details,
-                          m,
-                          width: constraints.maxWidth,
-                          spacing: 16,
-                          top: 6,
-                          landscape: widget.store.landscapeCover(drama.source),
+                        builder: (context, constraints) => CoverAspect(
+                          drama: drama,
+                          builder: (context, ratio) => _headerBlock(
+                            details,
+                            m,
+                            width: constraints.maxWidth,
+                            spacing: 16,
+                            top: 6,
+                            ratio: ratio,
+                          ),
                         ),
                       ),
                       if (_stats(drama, m) case final stats?)
@@ -659,12 +662,15 @@ class _DetailPageState extends State<DetailPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         LayoutBuilder(
-          builder: (context, constraints) => _headerBlock(
-            details,
-            m,
-            width: constraints.maxWidth,
-            spacing: desktop ? 20 : 18,
-            landscape: widget.store.landscapeCover(drama.source),
+          builder: (context, constraints) => CoverAspect(
+            drama: drama,
+            builder: (context, ratio) => _headerBlock(
+              details,
+              m,
+              width: constraints.maxWidth,
+              spacing: desktop ? 20 : 18,
+              ratio: ratio,
+            ),
           ),
         ),
         if (_stats(drama, m) case final stats?)
@@ -882,20 +888,28 @@ class _DetailPageState extends State<DetailPage> {
     _Metrics m, {
     required double width,
     required double spacing,
-    required bool landscape,
+    required double ratio,
     double top = 4,
   }) {
-    final headline = _enter(0, _followingHeadline(details, m, top));
-    if (!landscape) {
+    if (ratio <= 1) {
+      final size = Size(m.cover.width, m.cover.width / ratio);
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: spacing,
         children: [
-          _cover(details.drama, m),
+          _cover(details.drama, m, size: size),
           Expanded(
             child: Padding(
               padding: EdgeInsets.only(top: top),
-              child: headline,
+              child: _enter(
+                0,
+                _followingHeadline(
+                  details,
+                  m,
+                  top,
+                  minHeight: size.height - top,
+                ),
+              ),
             ),
           ),
         ],
@@ -909,7 +923,7 @@ class _DetailPageState extends State<DetailPage> {
         _cover(
           details.drama,
           m,
-          size: Size(posterWidth, posterWidth * 9 / 16),
+          size: Size(posterWidth, posterWidth / ratio),
         ),
         _enter(0, _followingHeadline(details, m, 0, minHeight: 0)),
       ],
