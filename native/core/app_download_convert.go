@@ -47,8 +47,21 @@ func nativeDownloadFolderName(title string) string {
 	return name
 }
 
-func nativeDownloadNameValid(name string) bool {
-	if name == "" || len([]rune(name)) > 80 || strings.TrimFunc(name, nativeDownloadNameTrimmed) != name {
+// nativeSourceFolderName 给站源分类目录取名字：优先用站源显示名（如「红果」），
+// 站源未注册或没有名字时才退回标识符。
+func nativeSourceFolderName(source string) string {
+	if descriptor, ok := registeredDescriptor(canonicalProviderSource(source)); ok {
+		if name := strings.TrimSpace(descriptor.Name); name != "" {
+			return nativeDownloadFolderName(name)
+		}
+	}
+	if source == "" {
+		return "未分类"
+	}
+	return nativeDownloadFolderName(source)
+}
+
+func nativeDownloadNameValid(name string) bool {	if name == "" || len([]rune(name)) > 80 || strings.TrimFunc(name, nativeDownloadNameTrimmed) != name {
 		return false
 	}
 	for _, r := range name {
@@ -63,7 +76,8 @@ func nativeDownloadNameValid(name string) bool {
 func nativeDownloadOutputValid(job nativeDownloadJob, output string) bool {
 	parts := strings.Split(output, "/")
 	if len(parts) == 3 {
-		if parts[0] != job.Drama.Source {
+		// 也接受老格式（用站源标识符当第一段），避免旧记录被判非法。
+		if parts[0] != nativeSourceFolderName(job.Drama.Source) && parts[0] != job.Drama.Source {
 			return false
 		}
 		parts = parts[1:]
@@ -100,7 +114,7 @@ func (manager *nativeDownloads) outputPathLocked(record nativeDownloadRecord) st
 	}
 	prefix := ""
 	if record.Folder != "" {
-		prefix = record.Drama.Source + "/"
+		prefix = nativeSourceFolderName(record.Drama.Source) + "/"
 	}
 	base := nativeDownloadFolderName(record.Drama.Title)
 	folder := base

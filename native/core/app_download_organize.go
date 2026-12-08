@@ -41,11 +41,17 @@ func (manager *nativeDownloads) organize(ctx context.Context) (nativeOrganizeRes
 			result.Skipped++
 			continue
 		}
-		prefix := record.Drama.Source + "/"
-		current := record.Output
+		folder := nativeSourceFolderName(record.Drama.Source)
+		prefix := folder + "/"
+		from := record.Output
+		current := from
 		if strings.HasPrefix(current, prefix) {
 			result.Existing++
 			continue
+		}
+		if parts := strings.Split(current, "/"); len(parts) == 3 {
+			// 老路径用站源标识符做第一段，整理时换成显示名。
+			current = parts[1] + "/" + parts[2]
 		}
 		target := prefix + current
 		if !nativeDownloadOutputValid(record.nativeDownloadJob, target) {
@@ -61,7 +67,7 @@ func (manager *nativeDownloads) organize(ctx context.Context) (nativeOrganizeRes
 			result.Failures[id] = "无法检查目标文件，请检查存储权限"
 			continue
 		}
-		sourceFile := manager.outputFile(current)
+		sourceFile := manager.outputFile(from)
 		info, err := os.Stat(sourceFile)
 		if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
 			result.Skipped++
