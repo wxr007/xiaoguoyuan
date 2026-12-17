@@ -770,13 +770,13 @@ class PlaybackPreviews extends ChangeNotifier {
       null,
     );
     final id = session.getSessionId();
-    _ffmpegSessions.add(id);
+    if (id != null) _ffmpegSessions.add(id);
     try {
       final result = await finished.future;
       if (result is _Cancelled) throw const _Cancelled();
       if (result is _PreviewError) throw result;
     } finally {
-      _ffmpegSessions.remove(id);
+      if (id != null) _ffmpegSessions.remove(id);
     }
   }
 
