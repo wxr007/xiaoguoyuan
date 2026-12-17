@@ -1534,7 +1534,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                       animation: _tabs.animation!,
                       builder: (context, child) => Align(
                         alignment: Alignment(
-                          _tabs.animation!.value * (tabCount - 1) - 1,
+                          _tabs.animation!.value * 2 / (tabCount - 1) - 1,
                           1,
                         ),
                         child: child,
