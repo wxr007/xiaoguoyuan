@@ -19,6 +19,7 @@ import 'catalog_updates.dart';
 import 'download_collections.dart';
 import 'resource_settings.dart';
 import 'diary_service.dart';
+import 'playback_previews.dart';
 import 'webdav_client.dart';
 import 'app_update.dart';
 import 'sorani_account.dart';
@@ -646,6 +647,7 @@ class NativeRepository extends AppRepository {
   Future<void> clearCache() async {
     await _call({'action': 'clearCache'});
     _coverPaths.clear();
+    await PlaybackPreviews.clearCache();
   }
 
   @override

@@ -26,6 +26,7 @@ import 'playback_handle.dart';
 import 'player_lock.dart';
 import 'player_surface.dart';
 import 'player_video.dart';
+import 'preview_grid.dart';
 import 'swipe_controls.dart';
 
 const _maskHeight = 68.0;
@@ -1193,13 +1194,55 @@ class EpisodeSheet extends StatefulWidget {
 class _EpisodeSheetState extends State<EpisodeSheet> {
   final _selected = <int>{};
   bool _selecting = false;
+  bool _preview = false;
 
   PlaybackSession get _session => widget.session;
 
   void _select(bool selecting) => setState(() {
     _selecting = selecting;
     _selected.clear();
+    if (selecting) _preview = false;
   });
+
+  Widget _tabButton(BuildContext context, bool preview, String label) {
+    final colors = Theme.of(context).colorScheme;
+    final selected = _preview == preview;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () {
+          if (selected) return;
+          setState(() {
+            _preview = preview;
+            _selecting = false;
+            _selected.clear();
+          });
+        },
+        child: Container(
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: selected ? colors.primary : Colors.transparent,
+                width: 2,
+              ),
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? colors.primary : colors.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1248,8 +1291,13 @@ class _EpisodeSheetState extends State<EpisodeSheet> {
                     ),
                   ]
                 : [
-                    const Expanded(child: Text('选集', style: sheetTitle)),
-                    if (widget.canDownload)
+                    Expanded(
+                      child: Text(
+                        _preview ? '预览' : '选集',
+                        style: sheetTitle,
+                      ),
+                    ),
+                    if (!_preview && widget.canDownload)
                       IconButton(
                         onPressed: () => _select(true),
                         icon: const Icon(Icons.download_rounded),
@@ -1262,27 +1310,47 @@ class _EpisodeSheetState extends State<EpisodeSheet> {
                     ),
                   ],
           ),
-          Expanded(
-            child: ListenableBuilder(
-              listenable: _session,
-              builder: (context, _) => EpisodeGrid(
-                header: !_selecting && _session.detail.seasons.isNotEmpty
-                    ? _seasonBar(context)
-                    : null,
-                episodes: episodes,
-                current: _session.index,
-                selecting: _selecting,
-                selected: _selected,
-                touch: true,
-                onSelectionChanged: () => setState(() {}),
-                onPick: (index) {
-                  Navigator.pop(context);
-                  if (index != _session.index) {
-                    unawaited(_session.play(index));
-                  }
-                },
+          if (!_selecting)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Row(
+                children: [
+                  Expanded(child: _tabButton(context, false, '选集')),
+                  Expanded(child: _tabButton(context, true, '预览')),
+                ],
               ),
             ),
+          Expanded(
+            child: _preview && !_selecting
+                ? PreviewGrid(
+                    previews: _session.previews,
+                    touch: true,
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+                    onSeek: (target) {
+                      Navigator.pop(context);
+                      unawaited(_session.seekTo(target));
+                    },
+                  )
+                : ListenableBuilder(
+                    listenable: _session,
+                    builder: (context, _) => EpisodeGrid(
+                      header: !_selecting && _session.detail.seasons.isNotEmpty
+                          ? _seasonBar(context)
+                          : null,
+                      episodes: episodes,
+                      current: _session.index,
+                      selecting: _selecting,
+                      selected: _selected,
+                      touch: true,
+                      onSelectionChanged: () => setState(() {}),
+                      onPick: (index) {
+                        Navigator.pop(context);
+                        if (index != _session.index) {
+                          unawaited(_session.play(index));
+                        }
+                      },
+                    ),
+                  ),
           ),
         ],
       ),

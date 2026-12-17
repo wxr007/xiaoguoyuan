@@ -16,6 +16,7 @@ import 'models.dart';
 import 'playback_loader.dart';
 import 'playback_preferences.dart';
 import 'playback_preloader.dart';
+import 'playback_previews.dart';
 import 'playback_recovery.dart';
 
 Size? videoDisplaySize(VideoParams parameters) {
@@ -58,6 +59,7 @@ class PlaybackSession extends ChangeNotifier {
     unawaited(_player.setVolume(_unmutedVolume));
     _loader = PlaybackLoader(repository);
     _preloader = PlaybackPreloader(repository)..addListener(_prime);
+    previews = PlaybackPreviews();
     danmaku = DanmakuController(repository)
       ..setEnabled(_danmakuEnabled)
       ..setMergeWindow(preferences.danmakuMerge)
@@ -181,6 +183,7 @@ class PlaybackSession extends ChangeNotifier {
   Player _player;
   Player? _standby;
   late final DanmakuController danmaku;
+  late final PlaybackPreviews previews;
   late final PlaybackLoader _loader;
   late final PlaybackPreloader _preloader;
   final _recovery = PlaybackRecovery();
@@ -711,6 +714,25 @@ class PlaybackSession extends ChangeNotifier {
     await repository.release(session).catchError((Object _) {});
   }
 
+  void _syncPreviews() {
+    if (_closed) return;
+    final plan = _plan;
+    if (plan == null || plan.url.isEmpty || _loading || _error != null) {
+      return;
+    }
+    final drama = detail.drama;
+    final episode = detail.episodes[_index];
+    unawaited(
+      previews.load(
+        cacheKey:
+            '${drama.id}:${drama.source}:${episode.id}:${episode.number}',
+        source: plan.url,
+        local: plan.local,
+        fallbackDuration: player.state.duration.inMilliseconds / 1000,
+      ),
+    );
+  }
+
   Future<void> _serialize(Future<void> Function() operation) {
     final next = _operations.catchError((Object _) {}).then((_) => operation());
     _operations = next;
@@ -807,6 +829,7 @@ class PlaybackSession extends ChangeNotifier {
     }
     _resumePosition = position;
     _openedAt = position;
+    if (_index != index) previews.clear();
     _index = index;
     _loading = true;
     _error = null;
@@ -880,6 +903,7 @@ class PlaybackSession extends ChangeNotifier {
         _notify();
         danmaku.setPlan(plan);
         _syncDanmaku();
+        _syncPreviews();
       });
     } catch (error) {
       if (_current(ticket)) {
@@ -925,6 +949,7 @@ class PlaybackSession extends ChangeNotifier {
     _playIntent = playWhenReady;
     _resumePosition = 0;
     _openedAt = 0;
+    previews.clear();
     _index = index;
     _error = null;
     _localFailure = false;
@@ -944,6 +969,7 @@ class PlaybackSession extends ChangeNotifier {
     danmaku.setPlan(plan);
     _notify();
     _syncDanmaku();
+    _syncPreviews();
     try {
       await _limitCache(next, false);
       await next.setVolume(volume);
@@ -1579,6 +1605,7 @@ class PlaybackSession extends ChangeNotifier {
       unawaited(subscription.cancel());
     }
     danmaku.dispose();
+    previews.dispose();
     _preloader.dispose();
     final session = _plan?.session ?? '';
     unawaited(_release(session));

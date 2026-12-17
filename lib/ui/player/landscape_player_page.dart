@@ -30,10 +30,11 @@ import 'player_status.dart';
 import 'fade_presence.dart';
 import 'player_surface.dart';
 import 'player_video.dart';
+import 'preview_grid.dart';
 import 'swipe_controls.dart';
 import 'window_fullscreen.dart';
 
-enum _Panel { episodes, settings, speed, quality, fit }
+enum _Panel { episodes, previews, settings, speed, quality, fit }
 
 class LandscapePlayerPage extends StatefulWidget {
   const LandscapePlayerPage({
@@ -59,7 +60,7 @@ class LandscapePlayerPage extends StatefulWidget {
 class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   final List<StreamSubscription<dynamic>> _subscriptions = [];
-  late final _tabs = TabController(length: 2, initialIndex: 1, vsync: this);
+  late final _tabs = TabController(length: 3, initialIndex: 1, vsync: this);
   final _selected = <int>{};
   final _links = {
     _Panel.speed: LayerLink(),
@@ -719,7 +720,9 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
   }
 
   bool _sidePanel(_Panel panel) =>
-      panel == _Panel.episodes || panel == _Panel.settings;
+      panel == _Panel.episodes ||
+      panel == _Panel.previews ||
+      panel == _Panel.settings;
 
   Widget _miniControls(BuildContext context) {
     final session = _session;
@@ -1294,6 +1297,17 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     final right = MediaQuery.viewPaddingOf(context).right;
     final session = _session;
     final episodes = panel == _Panel.episodes;
+    final previews = panel == _Panel.previews;
+    final title = episodes
+        ? '选集'
+        : previews
+        ? '预览'
+        : '播放设置';
+    final subtitle = episodes
+        ? '共 ${session.detail.episodes.length} 集'
+        : previews
+        ? '每 5 分钟'
+        : '';
     return Material(
       color: colors.surfaceContainerLow.withValues(alpha: .94),
       child: Padding(
@@ -1303,10 +1317,10 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
           children: [
             SheetHeader(
               children: [
-                Text(episodes ? '选集' : '播放设置', style: sheetTitle),
+                Text(title, style: sheetTitle),
                 Expanded(
                   child: Text(
-                    episodes ? '共 ${session.detail.episodes.length} 集' : '',
+                    subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -1322,6 +1336,26 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                 ),
               ],
             ),
+            if (episodes || previews)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                child: Row(
+                  children: [
+                    for (final (target, label) in [
+                      (_Panel.episodes, '选集'),
+                      (_Panel.previews, '预览'),
+                    ])
+                      Expanded(
+                        child: _panelTabButton(
+                          context,
+                          selected: panel == target,
+                          label: label,
+                          onTap: () => _openPanel(target),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             Expanded(
               child: episodes
                   ? EpisodeGrid(
@@ -1338,6 +1372,15 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                         }
                       },
                     )
+                  : previews
+                  ? PreviewGrid(
+                      previews: session.previews,
+                      touch: true,
+                      onSeek: (target) {
+                        _closePanel();
+                        unawaited(session.seekTo(target));
+                      },
+                    )
                   : PlaybackSettingsList(
                       session: session,
                       onFailure: _saveFailed,
@@ -1348,6 +1391,43 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                     ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _panelTabButton(
+    BuildContext context, {
+    required bool selected,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Container(
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: selected ? colors.primary : Colors.transparent,
+                width: 2,
+              ),
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? colors.primary : colors.onSurfaceVariant,
+            ),
+          ),
         ),
       ),
     );
@@ -1427,6 +1507,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
 
   Widget _details(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final tabCount = _tabs.length;
     return SafeArea(
       top: false,
       child: Column(
@@ -1443,7 +1524,8 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final (index, label) in const ['简介', '选集'].indexed)
+                      for (final (index, label)
+                          in const ['简介', '选集', '预览'].indexed)
                         Expanded(child: _tabButton(context, index, label)),
                     ],
                   ),
@@ -1451,11 +1533,14 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                     child: AnimatedBuilder(
                       animation: _tabs.animation!,
                       builder: (context, child) => Align(
-                        alignment: Alignment(_tabs.animation!.value * 2 - 1, 1),
+                        alignment: Alignment(
+                          _tabs.animation!.value * (tabCount - 1) - 1,
+                          1,
+                        ),
                         child: child,
                       ),
                       child: FractionallySizedBox(
-                        widthFactor: .5,
+                        widthFactor: 1 / tabCount,
                         child: Center(
                           heightFactor: 1,
                           child: Container(
@@ -1480,7 +1565,14 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
             child: TabBarView(
               controller: _tabs,
               physics: _selecting ? const NeverScrollableScrollPhysics() : null,
-              children: [_intro(context), _episodes(context)],
+              children: [
+                _intro(context),
+                _episodes(context),
+                PreviewGrid(
+                  previews: _session.previews,
+                  onSeek: (target) => unawaited(_session.seekTo(target)),
+                ),
+              ],
             ),
           ),
         ],

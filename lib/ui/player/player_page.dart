@@ -15,6 +15,7 @@ import 'episode_grid.dart';
 import 'mini_player.dart';
 import 'playback_handle.dart';
 import 'player_surface.dart';
+import 'preview_grid.dart';
 import 'window_fullscreen.dart';
 
 const _panelWidth = 360.0;
@@ -48,6 +49,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   bool _windowFullscreen = false;
   bool _seekHeld = false;
   bool _selecting = false;
+  bool _previewPanel = false;
 
   PlaybackSession get _playback => widget.handle.session;
   Drama get _drama => _playback.detail.drama;
@@ -126,6 +128,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void _startSelection() {
     setState(() {
       _selecting = true;
+      _previewPanel = false;
       _selected.clear();
     });
     _focus.requestFocus();
@@ -388,8 +391,65 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       borderRadius: BorderRadius.circular(20),
       child: ColoredBox(
         color: colors.surfaceContainerLow,
-        child: _episodeList(),
+        child: Column(
+          children: [
+            if (!_selecting) _panelTabs(),
+            Expanded(
+              child: _previewPanel
+                  ? PreviewGrid(
+                      previews: _playback.previews,
+                      onSeek: (target) => unawaited(_playback.seekTo(target)),
+                    )
+                  : _episodeList(),
+            ),
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget _panelTabs() {
+    final colors = Theme.of(context).colorScheme;
+    Widget tab(bool preview, String label) {
+      final selected = _previewPanel == preview;
+      return Expanded(
+        child: Semantics(
+          selected: selected,
+          button: true,
+          child: InkWell(
+            onTap: () => setState(() => _previewPanel = preview),
+            child: Container(
+              height: 48,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(
+                    color: selected ? colors.primary : Colors.transparent,
+                    width: 2,
+                  ),
+                ),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected
+                      ? colors.primary
+                      : colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        tab(false, '选集'),
+        tab(true, '预览'),
+      ],
     );
   }
 
