@@ -16,10 +16,17 @@ const _previewDenseInterval = Duration(minutes: 2, seconds: 30);
 const _previewOffset = Duration(minutes: 2, seconds: 30);
 const _previewLimit = 120;
 const _previewConcurrency = 2;
+const _clipConcurrency = 2;
 const _thumbnailWidth = 320;
+const _clipWidth = 220;
+const _clipSeconds = 2;
+const _clipFilter =
+    'fps=6,scale=$_clipWidth:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4';
 const _manifestVersion = 1;
 
 enum PreviewState { pending, loading, ready, failed }
+
+enum PreviewClipState { none, loading, ready, failed }
 
 class PlaybackPreview {
   PlaybackPreview({
@@ -28,6 +35,8 @@ class PlaybackPreview {
     required this.end,
     this.state = PreviewState.pending,
     this.file,
+    this.clip,
+    this.clipState = PreviewClipState.none,
   });
 
   final int index;
@@ -35,6 +44,8 @@ class PlaybackPreview {
   final Duration end;
   PreviewState state;
   String? file;
+  String? clip;
+  PreviewClipState clipState;
 }
 
 class _PreviewError implements Exception {
@@ -90,8 +101,10 @@ class _HlsPlaylist {
 class _PreviewSlot {
   _PreviewSlot({required this.item, this.segment});
   final PlaybackPreview item;
-  final _HlsSegment? segment;
+  _HlsSegment? segment;
   String get fileName => 'thumb_${item.index}_${item.start.inMilliseconds}.jpg';
+  String get clipFileName =>
+      'clip_${item.index}_${item.start.inMilliseconds}.gif';
 }
 
 class PlaybackPreviews extends ChangeNotifier {
@@ -111,6 +124,9 @@ class PlaybackPreviews extends ChangeNotifier {
   HttpClient? _client;
   _HlsPlaylist? _playlist;
   final Set<int> _ffmpegSessions = {};
+  final Map<PlaybackPreview, Future<String?>> _clipJobs = {};
+  int _clipActive = 0;
+  final List<Completer<void>> _clipWaiters = [];
 
   List<PlaybackPreview> get items => _items;
   bool get loading => _busy;
@@ -149,6 +165,7 @@ class PlaybackPreviews extends ChangeNotifier {
     }
     final generation = ++_generation;
     _cancelActive();
+    _clipJobs.clear();
     final hadDense = _dense && cacheKey == _cacheKey;
     _cacheKey = cacheKey;
     _source = source;
@@ -172,12 +189,14 @@ class PlaybackPreviews extends ChangeNotifier {
       _dense = restored.hasManifest ? restored.dense : hadDense;
       if (restored.duration > Duration.zero) _duration = restored.duration;
       if (restored.complete) {
+        _slots = [for (final item in restored.items) _PreviewSlot(item: item)];
         _items = restored.items;
         _busy = false;
         _notify(generation);
         return;
       }
       if (restored.items.isNotEmpty) {
+        _slots = [for (final item in restored.items) _PreviewSlot(item: item)];
         _items = restored.items;
         _notify(generation);
       }
@@ -259,6 +278,7 @@ class PlaybackPreviews extends ChangeNotifier {
   void clear() {
     ++_generation;
     _cancelActive();
+    _clipJobs.clear();
     _cacheKey = '';
     _source = '';
     _cachePath = '';
@@ -337,6 +357,170 @@ class PlaybackPreviews extends ChangeNotifier {
     _busy = false;
     _notify(generation);
     await _writeManifest(directory, _duration, merged);
+  }
+
+  Future<String?> ensureClip(PlaybackPreview item) {
+    if (_disposed) return Future.value(null);
+    final existing = _clipJobs[item];
+    if (existing != null) return existing;
+    final job = _ensureClip(item);
+    _clipJobs[item] = job;
+    return job.whenComplete(() {
+      if (identical(_clipJobs[item], job)) _clipJobs.remove(item);
+    });
+  }
+
+  Future<void> _acquireClipSlot() async {
+    if (_clipActive < _clipConcurrency) {
+      _clipActive++;
+      return;
+    }
+    final waiter = Completer<void>();
+    _clipWaiters.add(waiter);
+    await waiter.future;
+  }
+
+  void _releaseClipSlot() {
+    if (_clipWaiters.isNotEmpty) {
+      final waiter = _clipWaiters.removeAt(0);
+      if (!waiter.isCompleted) waiter.complete();
+      return;
+    }
+    if (_clipActive > 0) _clipActive--;
+  }
+
+  Future<String?> _ensureClip(PlaybackPreview item) async {
+    final directory = _cachePath;
+    if (_disposed || directory.isEmpty || item.state != PreviewState.ready) {
+      return null;
+    }
+    final generation = _generation;
+    final target = path.join(
+      directory,
+      'clip_${item.index}_${item.start.inMilliseconds}.gif',
+    );
+    final cached = File(target);
+    if (await cached.exists() && await cached.length() > 0) {
+      item
+        ..clip = target
+        ..clipState = PreviewClipState.ready;
+      _notify(generation);
+      return target;
+    }
+    _PreviewSlot? slot;
+    for (final candidate in _slots) {
+      if (identical(candidate.item, item)) {
+        slot = candidate;
+        break;
+      }
+    }
+    if (slot == null) return null;
+    item.clipState = PreviewClipState.loading;
+    _notify(generation);
+    await _acquireClipSlot();
+    final work = Directory(
+      path.join(
+        directory,
+        'clip_work_${item.index}_${item.start.inMilliseconds}',
+      ),
+    );
+    try {
+      _ensure(generation);
+      await work.create(recursive: true);
+      final output = path.join(work.path, 'clip.gif');
+      if (_local) {
+        await _seekClip(generation, item, output, input: _source, local: true);
+      } else if (_isHls(_source)) {
+        var httpClient = _client;
+        if (httpClient == null) {
+          httpClient = HttpClient()
+            ..connectionTimeout = const Duration(seconds: 10);
+          _client = httpClient;
+        }
+        var playlist = _playlist;
+        if (playlist == null) {
+          final loaded = await _loadHls(generation, httpClient, _source);
+          _ensure(generation);
+          _checkSupported(loaded);
+          _playlist = loaded;
+          playlist = loaded;
+        }
+        slot.segment ??= _segmentFor(playlist, item);
+        final segment = slot.segment;
+        if (segment == null) throw _PreviewError('未找到预览片段');
+        final playlistPath = await _prepareSegmentPlaylist(
+          generation,
+          segment,
+          work,
+          httpClient,
+        );
+        _ensure(generation);
+        await _runFFmpeg(generation, [
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-nostdin',
+          '-y',
+          '-protocol_whitelist',
+          'file,crypto,data',
+          '-allowed_extensions',
+          'ALL',
+          '-extension_picky',
+          '0',
+          '-i',
+          playlistPath,
+          '-t',
+          '$_clipSeconds',
+          '-vf',
+          _clipFilter,
+          '-loop',
+          '0',
+          output,
+        ]);
+      } else {
+        await _seekClip(generation, item, output, input: _source, local: false);
+      }
+      _ensure(generation);
+      final file = File(output);
+      if (!await file.exists() || await file.length() == 0) {
+        throw _PreviewError('未能生成动态预览');
+      }
+      try {
+        await File(target).delete();
+      } catch (_) {}
+      await file.rename(target);
+      item
+        ..clip = target
+        ..clipState = PreviewClipState.ready;
+      _notify(generation);
+      await _writeManifest(directory, _duration, _slots);
+      return target;
+    } on _Cancelled {
+      return null;
+    } catch (_) {
+      if (generation == _generation && !_disposed) {
+        item.clipState = PreviewClipState.failed;
+        _notify(generation);
+      }
+      return null;
+    } finally {
+      try {
+        await work.delete(recursive: true);
+      } catch (_) {}
+      _releaseClipSlot();
+    }
+  }
+
+  _HlsSegment? _segmentFor(_HlsPlaylist playlist, PlaybackPreview item) {
+    for (final segment in playlist.segments) {
+      if (segment.index == item.index) return segment;
+    }
+    for (final segment in playlist.segments) {
+      if (item.start >= segment.start && item.start < segment.end) {
+        return segment;
+      }
+    }
+    return null;
   }
 
   Future<void> retry(PlaybackPreview item) async {
@@ -441,6 +625,16 @@ class PlaybackPreviews extends ChangeNotifier {
         final full = path.join(directory, name);
         final file = File(full);
         if (!await file.exists() || await file.length() == 0) continue;
+        String? clipPath;
+        var clipState = PreviewClipState.none;
+        final clipName = entry['clip'] as String? ?? '';
+        if (clipName.isNotEmpty) {
+          final clipFile = File(path.join(directory, clipName));
+          if (await clipFile.exists() && await clipFile.length() > 0) {
+            clipPath = clipFile.path;
+            clipState = PreviewClipState.ready;
+          }
+        }
         items.add(
           PlaybackPreview(
             index: int.tryParse('${entry['index']}') ?? 0,
@@ -452,6 +646,8 @@ class PlaybackPreviews extends ChangeNotifier {
             ),
             state: PreviewState.ready,
             file: full,
+            clip: clipPath,
+            clipState: clipState,
           ),
         );
       }
@@ -478,11 +674,14 @@ class PlaybackPreviews extends ChangeNotifier {
     for (final slot in slots) {
       final file = slot.item.file;
       if (slot.item.state != PreviewState.ready || file == null) continue;
+      final clip = slot.item.clip;
       items.add({
         'index': slot.item.index,
         'startMs': slot.item.start.inMilliseconds,
         'endMs': slot.item.end.inMilliseconds,
         'file': path.basename(file),
+        if (slot.item.clipState == PreviewClipState.ready && clip != null)
+          'clip': path.basename(clip),
       });
     }
     final complete = slots.isNotEmpty && items.length == slots.length;
@@ -710,12 +909,10 @@ class PlaybackPreviews extends ChangeNotifier {
     }
   }
 
-  Future<void> _segmentThumbnail(
+  Future<String> _prepareSegmentPlaylist(
     int generation,
-    _PreviewSlot slot,
     _HlsSegment segment,
     Directory work,
-    String output,
     HttpClient client,
   ) async {
     final range = segment.byteRange;
@@ -784,6 +981,24 @@ class PlaybackPreviews extends ChangeNotifier {
       ..writeln('#EXT-X-ENDLIST');
     final playlistFile = File(path.join(work.path, 'index.m3u8'));
     await playlistFile.writeAsString(playlist.toString());
+    return playlistFile.path;
+  }
+
+  Future<void> _segmentThumbnail(
+    int generation,
+    _PreviewSlot slot,
+    _HlsSegment segment,
+    Directory work,
+    String output,
+    HttpClient client,
+  ) async {
+    final playlistPath = await _prepareSegmentPlaylist(
+      generation,
+      segment,
+      work,
+      client,
+    );
+    _ensure(generation);
     await _runFFmpeg(generation, [
       '-hide_banner',
       '-loglevel',
@@ -797,7 +1012,7 @@ class PlaybackPreviews extends ChangeNotifier {
       '-extension_picky',
       '0',
       '-i',
-      playlistFile.path,
+      playlistPath,
       '-frames:v',
       '1',
       '-vf',
@@ -842,6 +1057,44 @@ class PlaybackPreviews extends ChangeNotifier {
       'scale=$_thumbnailWidth:-2',
       '-q:v',
       '4',
+      output,
+    ]);
+  }
+
+  Future<void> _seekClip(
+    int generation,
+    PlaybackPreview item,
+    String output, {
+    required String input,
+    required bool local,
+  }) async {
+    final seconds = item.start.inMilliseconds / 1000;
+    final lower = input.toLowerCase();
+    final playlistInput = lower.endsWith('.m3u8');
+    await _runFFmpeg(generation, [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-nostdin',
+      '-y',
+      '-protocol_whitelist',
+      local ? 'file,crypto,data' : 'file,crypto,data,http,https,tcp,tls',
+      if (playlistInput) ...[
+        '-allowed_extensions',
+        'ALL',
+        '-extension_picky',
+        '0',
+      ],
+      '-ss',
+      seconds.toStringAsFixed(3),
+      '-t',
+      '$_clipSeconds',
+      '-i',
+      input,
+      '-vf',
+      _clipFilter,
+      '-loop',
+      '0',
       output,
     ]);
   }
