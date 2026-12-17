@@ -12,8 +12,9 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 const _previewInterval = Duration(minutes: 5);
+const _previewDenseInterval = Duration(minutes: 2, seconds: 30);
 const _previewOffset = Duration(minutes: 2, seconds: 30);
-const _previewLimit = 60;
+const _previewLimit = 120;
 const _previewConcurrency = 2;
 const _thumbnailWidth = 320;
 const _manifestVersion = 1;
@@ -102,18 +103,26 @@ class PlaybackPreviews extends ChangeNotifier {
   bool _local = false;
   double _fallbackDuration = 0;
   Duration _duration = Duration.zero;
+  bool _dense = false;
   bool _busy = false;
   String? _error;
   int _generation = 0;
   bool _disposed = false;
   HttpClient? _client;
+  _HlsPlaylist? _playlist;
   final Set<int> _ffmpegSessions = {};
 
   List<PlaybackPreview> get items => _items;
   bool get loading => _busy;
+  bool get dense => _dense;
   String? get error => _error;
   int get readyCount =>
       _items.where((item) => item.state == PreviewState.ready).length;
+  bool get canAddMore =>
+      !_dense &&
+      _duration > Duration.zero &&
+      _sampleTargets(_duration, dense: true).length >
+          _sampleTargets(_duration, dense: false).length;
 
   static Future<void> clearCache() async {
     try {
@@ -140,6 +149,7 @@ class PlaybackPreviews extends ChangeNotifier {
     }
     final generation = ++_generation;
     _cancelActive();
+    final hadDense = _dense && cacheKey == _cacheKey;
     _cacheKey = cacheKey;
     _source = source;
     _local = local;
@@ -148,6 +158,8 @@ class PlaybackPreviews extends ChangeNotifier {
     _slots = const [];
     _cachePath = '';
     _duration = Duration.zero;
+    _dense = false;
+    _playlist = null;
     _busy = true;
     _error = null;
     _notify(generation);
@@ -157,6 +169,8 @@ class PlaybackPreviews extends ChangeNotifier {
       _cachePath = directory.path;
       final restored = await _restoreManifest(directory.path);
       _ensure(generation);
+      _dense = restored.hasManifest ? restored.dense : hadDense;
+      if (restored.duration > Duration.zero) _duration = restored.duration;
       if (restored.complete) {
         _items = restored.items;
         _busy = false;
@@ -183,6 +197,7 @@ class PlaybackPreviews extends ChangeNotifier {
         final playlist = await _loadHls(generation, client, source);
         _ensure(generation);
         _checkSupported(playlist);
+        _playlist = playlist;
         duration = playlist.duration;
         slots = _playlistSlots(playlist);
       } else {
@@ -250,11 +265,78 @@ class PlaybackPreviews extends ChangeNotifier {
     _local = false;
     _fallbackDuration = 0;
     _duration = Duration.zero;
+    _dense = false;
+    _playlist = null;
     _items = const [];
     _slots = const [];
     _busy = false;
     _error = null;
     if (!_disposed) notifyListeners();
+  }
+
+  Future<void> addMore() async {
+    if (_disposed || _dense || _busy || _items.isEmpty) return;
+    final directory = _cachePath;
+    if (directory.isEmpty) return;
+    final generation = _generation;
+    _dense = true;
+    final existing = <int, PlaybackPreview>{
+      for (final item in _items) item.start.inMilliseconds: item,
+    };
+    late List<_PreviewSlot> slots;
+    try {
+      if (_local || !_isHls(_source)) {
+        slots = _timedSlots(_duration);
+      } else {
+        var playlist = _playlist;
+        if (playlist == null) {
+          final client = _client ??
+              (HttpClient()..connectionTimeout = const Duration(seconds: 10));
+          _client = client;
+          playlist = await _loadHls(generation, client, _source);
+          _ensure(generation);
+          _checkSupported(playlist);
+          _playlist = playlist;
+        }
+        slots = _playlistSlots(playlist);
+      }
+    } on _Cancelled {
+      return;
+    } catch (error) {
+      if (generation != _generation) return;
+      _dense = false;
+      _error = error is _PreviewError ? error.message : '预览生成失败，请稍后重试';
+      _notify(generation);
+      return;
+    }
+    if (generation != _generation) return;
+    final merged = <_PreviewSlot>[];
+    final reused = <PlaybackPreview>{};
+    for (final slot in slots) {
+      final old = existing[slot.item.start.inMilliseconds];
+      if (old != null && reused.add(old)) {
+        merged.add(_PreviewSlot(item: old, segment: slot.segment));
+        continue;
+      }
+      final file = File(path.join(directory, slot.fileName));
+      if (await file.exists() && await file.length() > 0) {
+        slot.item
+          ..state = PreviewState.ready
+          ..file = file.path;
+      }
+      merged.add(slot);
+    }
+    if (generation != _generation) return;
+    _slots = merged;
+    _items = [for (final slot in merged) slot.item];
+    _error = null;
+    _busy = true;
+    _notify(generation);
+    await _work(generation, _client, directory, merged);
+    if (generation != _generation) return;
+    _busy = false;
+    _notify(generation);
+    await _writeManifest(directory, _duration, merged);
   }
 
   Future<void> retry(PlaybackPreview item) async {
@@ -327,19 +409,30 @@ class PlaybackPreviews extends ChangeNotifier {
     return directory;
   }
 
-  Future<({List<PlaybackPreview> items, bool complete})> _restoreManifest(
-    String directory,
-  ) async {
+  Future<
+      ({
+        List<PlaybackPreview> items,
+        bool complete,
+        Duration duration,
+        bool dense,
+        bool hasManifest,
+      })> _restoreManifest(String directory) async {
+    const empty = (
+      items: <PlaybackPreview>[],
+      complete: false,
+      duration: Duration.zero,
+      dense: false,
+      hasManifest: false,
+    );
     try {
       final manifest = File(path.join(directory, 'manifest.json'));
-      if (!await manifest.exists()) {
-        return (items: const <PlaybackPreview>[], complete: false);
-      }
+      if (!await manifest.exists()) return empty;
       final decoded = jsonDecode(await manifest.readAsString());
       if (decoded is! Map || decoded['version'] != _manifestVersion) {
-        return (items: const <PlaybackPreview>[], complete: false);
+        return empty;
       }
       final total = int.tryParse('${decoded['total']}') ?? 0;
+      final durationMs = int.tryParse('${decoded['durationMs']}') ?? 0;
       final items = <PlaybackPreview>[];
       for (final entry
           in (decoded['items'] as List? ?? const []).whereType<Map>()) {
@@ -367,9 +460,12 @@ class PlaybackPreviews extends ChangeNotifier {
         items: items,
         complete:
             decoded['complete'] == true && total > 0 && items.length == total,
+        duration: Duration(milliseconds: durationMs),
+        dense: decoded['dense'] == true,
+        hasManifest: true,
       );
     } catch (_) {
-      return (items: const <PlaybackPreview>[], complete: false);
+      return empty;
     }
   }
 
@@ -395,6 +491,7 @@ class PlaybackPreviews extends ChangeNotifier {
         jsonEncode({
           'version': _manifestVersion,
           'complete': complete,
+          'dense': _dense,
           'total': slots.length,
           'durationMs': duration.inMilliseconds,
           'items': items,
@@ -450,31 +547,36 @@ class PlaybackPreviews extends ChangeNotifier {
     }
   }
 
-  List<Duration> _targets(Duration duration) {
+  List<Duration> _sampleTargets(Duration duration, {required bool dense}) {
     final targets = <Duration>[];
     if (duration <= Duration.zero) return targets;
+    final interval = dense ? _previewDenseInterval : _previewInterval;
     for (var step = 0; step < _previewLimit; step++) {
-      final target = _previewInterval * step + _previewOffset;
+      final target = interval * step + _previewOffset;
       if (target >= duration) break;
       targets.add(target);
     }
     if (targets.isEmpty) {
-      targets.add(
-        Duration(milliseconds: duration.inMilliseconds ~/ 2),
-      );
+      targets.add(Duration(milliseconds: duration.inMilliseconds ~/ 2));
     }
     return targets;
   }
 
+  List<Duration> _targets(Duration duration) =>
+      _sampleTargets(duration, dense: _dense);
+
   List<_PreviewSlot> _timedSlots(Duration duration) {
     final slots = <_PreviewSlot>[];
-    for (final (index, start) in _targets(duration).indexed) {
-      final end = start + _previewInterval > duration
-          ? duration
-          : start + _previewInterval;
+    final interval = _dense ? _previewDenseInterval : _previewInterval;
+    for (final start in _targets(duration)) {
+      final end = start + interval > duration ? duration : start + interval;
       slots.add(
         _PreviewSlot(
-          item: PlaybackPreview(index: index, start: start, end: end),
+          item: PlaybackPreview(
+            index: start.inMilliseconds,
+            start: start,
+            end: end,
+          ),
         ),
       );
     }
@@ -511,7 +613,7 @@ class PlaybackPreviews extends ChangeNotifier {
 
   Future<void> _work(
     int generation,
-    HttpClient client,
+    HttpClient? client,
     String directory,
     List<_PreviewSlot> slots,
   ) async {
@@ -896,7 +998,8 @@ Uri? _selectVariant(String text, Uri base) {
     if (best == null ||
         video < best.video ||
         (video == best.video &&
-            (rank < best.rank || (rank == best.rank && height < best.height)))) {
+            (rank < best.rank ||
+                (rank == best.rank && height < best.height)))) {
       best = (video: video, rank: rank, height: height, uri: uri);
     }
   }

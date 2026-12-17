@@ -54,7 +54,12 @@ class PreviewGrid extends StatelessWidget {
             if (previews.loading || previews.error != null)
               SliverToBoxAdapter(child: _Status(previews: previews)),
             SliverPadding(
-              padding: padding,
+              padding: EdgeInsets.fromLTRB(
+                padding.left,
+                padding.top,
+                padding.right,
+                previews.canAddMore ? 4 : padding.bottom,
+              ),
               sliver: SliverGrid(
                 gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                   maxCrossAxisExtent: 200,
@@ -75,6 +80,21 @@ class PreviewGrid extends StatelessWidget {
                 ),
               ),
             ),
+            if (previews.canAddMore)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                  child: Center(
+                    child: TextButton.icon(
+                      onPressed: previews.loading
+                          ? null
+                          : () => unawaited(previews.addMore()),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('更多预览'),
+                    ),
+                  ),
+                ),
+              ),
           ],
         );
       },
