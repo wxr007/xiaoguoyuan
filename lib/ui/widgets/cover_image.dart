@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 
@@ -42,10 +43,17 @@ int coverDecodeWidth(BuildContext context, double width) {
 }
 
 final _coverRatios = <String, double>{};
+final _coverAspectTasks = <String, Future<double?>>{};
+final _coverAspectFailed = <String>{};
 
-Future<double?> coverAspect(String path) async {
+Future<double?> coverAspect(String path) {
   final cached = _coverRatios[path];
-  if (cached != null) return cached;
+  if (cached != null) return Future.value(cached);
+  if (_coverAspectFailed.contains(path)) return Future<double?>.value();
+  return _coverAspectTasks[path] ??= _readCoverAspect(path);
+}
+
+Future<double?> _readCoverAspect(String path) async {
   try {
     final buffer = await ImmutableBuffer.fromUint8List(
       await File(path).readAsBytes(),
@@ -53,7 +61,10 @@ Future<double?> coverAspect(String path) async {
     final descriptor = await ImageDescriptor.encoded(buffer);
     try {
       final ratio = descriptor.width / descriptor.height;
-      if (ratio <= 0) return null;
+      if (!ratio.isFinite || ratio <= 0) {
+        _coverAspectFailed.add(path);
+        return null;
+      }
       _coverRatios[path] = ratio;
       return ratio;
     } finally {
@@ -61,7 +72,10 @@ Future<double?> coverAspect(String path) async {
       buffer.dispose();
     }
   } catch (_) {
+    _coverAspectFailed.add(path);
     return null;
+  } finally {
+    _coverAspectTasks.remove(path);
   }
 }
 
@@ -98,7 +112,6 @@ class _CoverAspectState extends State<CoverAspect> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.drama.id != widget.drama.id ||
         oldWidget.drama.cover != widget.drama.cover) {
-      _ratio = null;
       _load();
     }
   }
@@ -168,7 +181,7 @@ class DramaCover extends StatelessWidget {
         placeholder,
         if (!imagesDisabled && drama.id.isNotEmpty)
           CoverImage(
-            key: ValueKey('${drama.id}\u0000${drama.cover}'),
+            key: ValueKey(drama.id),
             drama: drama,
             repository: AppScope.of(context).repository,
             placeholder: placeholder,
@@ -327,6 +340,7 @@ class _CoverImageState extends State<CoverImage> {
   CoverRequest? _request;
   Future<String>? _file;
   String? _known;
+  String? _shown;
   int _revision = 0;
   bool _failed = false;
   bool _retryOnFailure = false;
@@ -352,9 +366,12 @@ class _CoverImageState extends State<CoverImage> {
         oldWidget.drama.source != widget.drama.source) {
       _failed = _retryOnFailure = false;
       _failedPath = null;
+      _shown = null;
       _revision = widget.repository.catalogUpdates.coverRevision(
         widget.drama.id,
       );
+      _load();
+    } else if (oldWidget.drama.cover != widget.drama.cover) {
       _load();
     }
   }
@@ -447,7 +464,7 @@ class _CoverImageState extends State<CoverImage> {
     future: _file,
     builder: (context, snapshot) {
       if (snapshot.connectionState != ConnectionState.done) {
-        final known = _known;
+        final known = _known ?? _shown;
         return known == null ? widget.placeholder : _image(known);
       }
       if (snapshot.hasError || !snapshot.hasData) return _failure(null);
@@ -455,12 +472,16 @@ class _CoverImageState extends State<CoverImage> {
     },
   );
 
-  Widget _image(String path) => Image.file(
-    File(path),
-    fit: BoxFit.cover,
-    cacheWidth: _targetWidth,
-    excludeFromSemantics: true,
-    frameBuilder: fadeInFrameBuilder,
-    errorBuilder: (_, _, _) => _failure(path),
-  );
+  Widget _image(String path) {
+    _shown = path;
+    unawaited(coverAspect(path));
+    return Image.file(
+      File(path),
+      fit: BoxFit.cover,
+      cacheWidth: _targetWidth,
+      excludeFromSemantics: true,
+      frameBuilder: fadeInFrameBuilder,
+      errorBuilder: (_, _, _) => _failure(path),
+    );
+  }
 }
