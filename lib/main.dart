@@ -22,6 +22,8 @@ import 'window_frame.dart';
 import 'window_on_top.dart';
 import 'windows_data_migration.dart';
 
+const desktopMinimumSize = Size(960, 640);
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (Platform.isAndroid) {
