@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../playback_previews.dart';
-import '../app_scope.dart';
 import 'player_surface.dart' show formatClock;
 
 class PreviewGrid extends StatefulWidget {
@@ -26,18 +25,9 @@ class PreviewGrid extends StatefulWidget {
 }
 
 class _PreviewGridState extends State<PreviewGrid> {
-  PlaybackPreview? _active;
-  PlaybackPreview? _hoverPending;
-  Timer? _hoverTimer;
+  final Set<PlaybackPreview> _playing = {};
 
   PlaybackPreviews get previews => widget.previews;
-  bool get _desktop => desktopPlatform;
-
-  @override
-  void dispose() {
-    _hoverTimer?.cancel();
-    super.dispose();
-  }
 
   void _ensureClip(PlaybackPreview item) {
     if (item.state != PreviewState.ready) return;
@@ -45,47 +35,21 @@ class _PreviewGridState extends State<PreviewGrid> {
     unawaited(previews.ensureClip(item));
   }
 
-  void _hover(PlaybackPreview item, bool hovering) {
-    if (!_desktop) return;
-    if (hovering) {
-      _hoverTimer?.cancel();
-      _hoverPending = item;
-      _hoverTimer = Timer(const Duration(milliseconds: 150), () {
-        if (!mounted || _hoverPending != item) return;
-        _hoverPending = null;
-        if (_active == item) return;
-        setState(() => _active = item);
-        _ensureClip(item);
-      });
-      return;
-    }
-    if (_hoverPending == item) {
-      _hoverPending = null;
-      _hoverTimer?.cancel();
-    }
-    if (_active == item) setState(() => _active = null);
-  }
-
   void _tap(PlaybackPreview item) {
-    if (_desktop) {
-      widget.onSeek(item.start);
-      return;
-    }
-    if (_active == item) {
+    if (_playing.contains(item)) {
       if (item.clipState == PreviewClipState.failed) {
         _ensureClip(item);
         return;
       }
-      setState(() => _active = null);
+      setState(() => _playing.remove(item));
       return;
     }
-    setState(() => _active = item);
+    setState(() => _playing.add(item));
     _ensureClip(item);
   }
 
   void _doubleTap(PlaybackPreview item) {
-    if (_desktop) return;
-    if (_active == item) setState(() => _active = null);
+    if (_playing.contains(item)) setState(() => _playing.remove(item));
     widget.onSeek(item.start);
   }
 
@@ -95,9 +59,10 @@ class _PreviewGridState extends State<PreviewGrid> {
       listenable: previews,
       builder: (context, _) {
         final items = previews.items;
-        if (_active != null && !items.any((item) => identical(item, _active))) {
-          _active = null;
-          _hoverPending = null;
+        if (_playing.isNotEmpty) {
+          _playing.removeWhere(
+            (item) => !items.any((other) => identical(other, item)),
+          );
         }
         if (items.isEmpty) {
           if (previews.error case final error?) {
@@ -145,11 +110,9 @@ class _PreviewGridState extends State<PreviewGrid> {
                     final item = items[index];
                     return _PreviewTile(
                       item: item,
-                      active: identical(item, _active),
-                      desktop: _desktop,
+                      active: _playing.contains(item),
                       onTap: () => _tap(item),
                       onDoubleTap: () => _doubleTap(item),
-                      onHover: (hovering) => _hover(item, hovering),
                       onRetry: () => unawaited(previews.retry(item)),
                     );
                   },
@@ -181,7 +144,7 @@ class _PreviewGridState extends State<PreviewGrid> {
                   previews.canAddMore ? 12 : widget.padding.bottom,
                 ),
                 child: Text(
-                  _desktop ? '悬停播放动态预览，点击跳转' : '轻点播放动态预览，双击跳转',
+                  '单击播放动态预览，双击跳转',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12,
@@ -297,19 +260,15 @@ class _PreviewTile extends StatelessWidget {
   const _PreviewTile({
     required this.item,
     required this.active,
-    required this.desktop,
     required this.onTap,
     required this.onDoubleTap,
-    required this.onHover,
     required this.onRetry,
   });
 
   final PlaybackPreview item;
   final bool active;
-  final bool desktop;
   final VoidCallback onTap;
   final VoidCallback onDoubleTap;
-  final ValueChanged<bool> onHover;
   final VoidCallback onRetry;
 
   @override
@@ -333,7 +292,7 @@ class _PreviewTile extends StatelessWidget {
     final label = failed
         ? '预览 ${formatClock(item.start)}，生成失败，点击重试'
         : ready
-            ? '预览 ${formatClock(item.start)}，${desktop ? '悬停播放，点击跳转' : '轻点播放，双击跳转'}'
+            ? '预览 ${formatClock(item.start)}，单击播放，双击跳转'
             : '预览 ${formatClock(item.start)}';
     final stack = Stack(
       fit: StackFit.expand,
@@ -455,24 +414,21 @@ class _PreviewTile extends StatelessWidget {
       color: colors.surfaceContainerHigh,
       borderRadius: BorderRadius.circular(10),
       clipBehavior: Clip.antiAlias,
-      child: desktop
-          ? InkWell(
-              onTap: tap,
-              onHover: ready ? onHover : null,
-              child: stack,
-            )
-          : GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: tap,
-              onDoubleTap: ready ? onDoubleTap : null,
-              child: stack,
-            ),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: tap,
+        onDoubleTap: ready ? onDoubleTap : null,
+        child: stack,
+      ),
     );
     return Semantics(
       button: ready || failed,
       label: label,
       excludeSemantics: true,
-      child: material,
+      child: MouseRegion(
+        cursor: ready || failed ? SystemMouseCursors.click : MouseCursor.defer,
+        child: material,
+      ),
     );
   }
 
