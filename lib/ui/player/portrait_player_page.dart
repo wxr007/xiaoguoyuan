@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 
+import '../../app_device.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../playback_preferences.dart';
@@ -38,11 +39,13 @@ class PortraitPlayerPage extends StatefulWidget {
     required this.store,
     required this.handle,
     this.onFullscreen,
+    this.onExitFullscreen,
     this.onMiniWindow,
   });
   final LocalStore store;
   final PlaybackHandle handle;
   final VoidCallback? onFullscreen;
+  final VoidCallback? onExitFullscreen;
   final VoidCallback? onMiniWindow;
 
   @override
@@ -85,6 +88,11 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.onExitFullscreen != null && !desktopPlatform) {
+      unawaited(
+        AppDevice.setPlayerOrientation(PlayerOrientation.lockedPortrait),
+      );
+    }
     _session.addListener(_changed);
     _bind();
     _wake();
@@ -106,6 +114,9 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
           SystemUiMode.edgeToEdge,
         ).catchError((Object _) {}),
       );
+    }
+    if (widget.onExitFullscreen != null && !desktopPlatform) {
+      unawaited(AppDevice.releaseOrientation());
     }
     _pages.dispose();
     super.dispose();
@@ -184,7 +195,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
     final immersive =
         !desktopPlatform &&
         _session.store.playbackPreferences.hideSystemBars &&
-        !_chromeShown;
+        (widget.onExitFullscreen != null || !_chromeShown);
     if (immersive == _immersive) return;
     _immersive = immersive;
     unawaited(
@@ -488,9 +499,14 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
       child: Theme(
         data: dark,
         child: PopScope(
-          canPop: !_session.locked,
+          canPop: widget.onExitFullscreen == null && !_session.locked,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) _say('已锁定，点屏幕显示锁图标');
+            if (didPop) return;
+            if (_session.locked) {
+              _say('已锁定，点屏幕显示锁图标');
+            } else {
+              widget.onExitFullscreen?.call();
+            }
           },
           child: Scaffold(
             backgroundColor: Colors.black,
@@ -891,10 +907,18 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
       spacing: 2,
       children: [
         IconButton(
-          onPressed: () => unawaited(Navigator.maybePop(context)),
+          onPressed: widget.onExitFullscreen == null
+              ? () => unawaited(Navigator.maybePop(context))
+              : () {
+                  if (_session.locked) {
+                    _say('已锁定，点屏幕显示锁图标');
+                  } else {
+                    widget.onExitFullscreen!.call();
+                  }
+                },
           icon: const Icon(Icons.arrow_back_rounded),
           color: Colors.white,
-          tooltip: '返回',
+          tooltip: widget.onExitFullscreen == null ? '返回' : '退出全屏',
           style: IconButton.styleFrom(fixedSize: const Size.square(48)),
         ),
         Expanded(

@@ -43,12 +43,14 @@ class LandscapePlayerPage extends StatefulWidget {
     this.onFullscreen,
     this.onMiniWindow,
     this.followSensor = true,
+    this.portraitVideo = false,
   });
   final LocalStore store;
   final PlaybackHandle handle;
   final VoidCallback? onFullscreen;
   final bool followSensor;
   final VoidCallback? onMiniWindow;
+  final bool portraitVideo;
 
   @override
   State<LandscapePlayerPage> createState() => _LandscapePlayerPageState();
@@ -73,6 +75,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
   Timer? _hintTimer;
   String _hint = '';
   bool? _full;
+  bool _portraitSystemUi = false;
   bool _visible = true;
   bool _selecting = false;
   bool _holding = false;
@@ -110,6 +113,16 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (widget.portraitVideo) {
+      if (_portraitSystemUi) return;
+      _portraitSystemUi = true;
+      unawaited(
+        SystemChrome.setEnabledSystemUIMode(
+          SystemUiMode.edgeToEdge,
+        ).catchError((Object _) {}),
+      );
+      return;
+    }
     final full = MediaQuery.orientationOf(context) == Orientation.landscape;
     if (full == _full) return;
     _full = full;
@@ -273,7 +286,8 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     }
     final x = details.localPosition.dx;
     final side =
-        !full && widget.onFullscreen == null ||
+        !full &&
+                (widget.onFullscreen == null || widget.portraitVideo) ||
             !_session.store.playbackPreferences.doubleTapSeek
         ? 0
         : x < width / 4
@@ -430,7 +444,9 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
 
   @override
   Widget build(BuildContext context) {
-    final full = MediaQuery.orientationOf(context) == Orientation.landscape;
+    final full =
+        !widget.portraitVideo &&
+        MediaQuery.orientationOf(context) == Orientation.landscape;
     final theme = Theme.of(context);
     final dark = playerTheme(context);
     final video = Theme(
@@ -462,14 +478,56 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                         height: MediaQuery.paddingOf(context).top,
                       ),
                     ),
-                    AspectRatio(aspectRatio: 16 / 9, child: video),
-                    Expanded(child: _details(context)),
+                    if (widget.portraitVideo)
+                      Expanded(child: _portraitWindow(context, video))
+                    else ...[
+                      AspectRatio(aspectRatio: 16 / 9, child: video),
+                      Expanded(child: _details(context)),
+                    ],
                   ],
                 ),
               ),
       ),
     );
   }
+
+  Widget _portraitWindow(BuildContext context, Widget video) =>
+      LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth > constraints.maxHeight * 1.3) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: video),
+                SizedBox(
+                  width: math.min(320.0, constraints.maxWidth * .42),
+                  child: SafeArea(
+                    top: false,
+                    left: false,
+                    child: _details(context),
+                  ),
+                ),
+              ],
+            );
+          }
+          final aspect = _session.aspectRatio;
+          final ratio = aspect.isFinite && aspect > 0 ? aspect : 9 / 16;
+          final height = (constraints.maxWidth / ratio).clamp(
+            0.0,
+            constraints.maxHeight * .56,
+          );
+          return Column(
+            children: [
+              SizedBox(
+                height: height,
+                width: double.infinity,
+                child: video,
+              ),
+              Expanded(child: _details(context)),
+            ],
+          );
+        },
+      );
 
   Widget _video(BuildContext context, bool full) {
     final session = _session;

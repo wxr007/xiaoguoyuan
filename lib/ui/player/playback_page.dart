@@ -37,6 +37,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
   MediaQueryData? _media;
   bool _shown = false;
   bool _locked = false;
+  bool _portraitFullscreen = false;
   Player? _bound;
   StreamSubscription<bool>? _playing;
 
@@ -81,6 +82,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
     final wide = _measure();
     final audio = _session.audio;
     if (wide != _wideVideo || audio != _audio) {
+      if (wide) _portraitFullscreen = false;
       setState(() {
         _wideVideo = wide;
         _audio = audio;
@@ -294,6 +296,23 @@ class _PlaybackPageState extends State<PlaybackPage> {
     final portraitStyle = widget.store.playbackPreferences.portraitStyleForWide;
     return switch (form) {
       FormFactor.pad || FormFactor.window => _padPage(context, mini),
+      FormFactor.phone when !_wideVideo && !_portraitFullscreen =>
+        LandscapePlayerPage(
+          key: const ValueKey('portrait-window'),
+          store: widget.store,
+          handle: widget.handle,
+          portraitVideo: true,
+          onFullscreen: () => setState(() => _portraitFullscreen = true),
+          onMiniWindow: mini,
+        ),
+      FormFactor.phone when !_wideVideo && _portraitFullscreen =>
+        PortraitPlayerPage(
+          key: const ValueKey('portrait-fullscreen'),
+          store: widget.store,
+          handle: widget.handle,
+          onExitFullscreen: () => setState(() => _portraitFullscreen = false),
+          onMiniWindow: mini,
+        ),
       FormFactor.phone
           when _wideVideo &&
               !(portraitStyle &&
@@ -320,6 +339,25 @@ class _PlaybackPageState extends State<PlaybackPage> {
 
   Widget _padPage(BuildContext context, VoidCallback? mini) {
     final size = MediaQuery.sizeOf(context);
+    if (!desktopPlatform && !_wideVideo && size.width <= size.height) {
+      if (_portraitFullscreen) {
+        return PortraitPlayerPage(
+          key: const ValueKey('portrait-fullscreen'),
+          store: widget.store,
+          handle: widget.handle,
+          onExitFullscreen: () => setState(() => _portraitFullscreen = false),
+          onMiniWindow: mini,
+        );
+      }
+      return LandscapePlayerPage(
+        key: const ValueKey('portrait-window'),
+        store: widget.store,
+        handle: widget.handle,
+        portraitVideo: true,
+        onFullscreen: () => setState(() => _portraitFullscreen = true),
+        onMiniWindow: mini,
+      );
+    }
     if (_padFullscreen.value || size.width > size.height) {
       return PlayerPage(
         store: widget.store,
