@@ -12,7 +12,6 @@ import '../theme/app_theme.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/follow_button.dart';
 import 'episode_grid.dart';
-import 'mini_player.dart';
 import 'playback_handle.dart';
 import 'player_surface.dart';
 import 'preview_grid.dart';
@@ -27,13 +26,11 @@ class PlayerPage extends StatefulWidget {
     required this.handle,
     this.padFullscreen,
     this.onWindowFullscreen,
-    this.onMiniWindow,
   });
   final LocalStore store;
   final PlaybackHandle handle;
   final ValueNotifier<bool>? padFullscreen;
   final ValueChanged<bool>? onWindowFullscreen;
-  final VoidCallback? onMiniWindow;
 
   @override
   State<PlayerPage> createState() => _PlayerPageState();
@@ -257,7 +254,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             onFullscreen: () => unawaited(_toggleFullscreen()),
             onWide: _toggleWide,
             onVolume: (delta) => _volume(_playback.changeVolume(delta)),
-            onMiniWindow: widget.onMiniWindow,
             onSurface: _focus.requestFocus,
             onSay: _say,
           ),

@@ -18,7 +18,6 @@ import '../widgets/cover_backdrop.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/follow_button.dart';
 import 'cast_page.dart';
-import 'mini_player.dart';
 import 'playback_handle.dart';
 import 'playback_sheets.dart';
 import 'player_surface.dart';
@@ -27,15 +26,9 @@ import 'portrait_player_page.dart';
 const _seekStep = Duration(seconds: 10);
 
 class AudioPlayerPage extends StatefulWidget {
-  const AudioPlayerPage({
-    super.key,
-    required this.store,
-    required this.handle,
-    this.onMiniWindow,
-  });
+  const AudioPlayerPage({super.key, required this.store, required this.handle});
   final LocalStore store;
   final PlaybackHandle handle;
-  final VoidCallback? onMiniWindow;
 
   @override
   State<AudioPlayerPage> createState() => _AudioPlayerPageState();
@@ -130,11 +123,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
 
   Future<void> _openSettings() => showPlayerSheet(
     context,
-    (_) => PlaybackSettings(
-      session: _session,
-      onFailure: _saveFailed,
-      onMiniWindow: widget.onMiniWindow,
-    ),
+    (_) => PlaybackSettings(session: _session, onFailure: _saveFailed),
   );
 
   Future<void> _openEpisodes() => showPlayerSheet(

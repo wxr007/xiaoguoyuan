@@ -489,18 +489,6 @@ class LocalStore extends ChangeNotifier {
   bool get sideBarExpanded => preferences.getBool('sideBarExpanded') ?? true;
   bool get playerWide => preferences.getBool('playerWide') ?? false;
   double get playerVolume => preferences.getDouble('playerVolume') ?? 100;
-  ({double left, double top, double extent})? get miniWindow {
-    final values = preferences
-        .getString('miniWindow')
-        ?.split(',')
-        .map(double.tryParse)
-        .toList();
-    if (values == null || values.length != 3 || values.contains(null)) {
-      return null;
-    }
-    return (left: values[0]!, top: values[1]!, extent: values[2]!);
-  }
-
   bool get televisionKeyboard => _flag('televisionKeyboard', false);
   bool get historyTab => _flag('historyTab', true);
   bool get pureBlack => _flag('pureBlack', false);
@@ -738,14 +726,6 @@ class LocalStore extends ChangeNotifier {
   });
   Future<void> setPlayerVolume(double value) =>
       _queue(() => preferences.setDouble('playerVolume', value));
-  Future<void> setMiniWindow(
-    ({double left, double top, double extent}) value,
-  ) => _queue(
-    () => preferences.setString(
-      'miniWindow',
-      '${value.left},${value.top},${value.extent}',
-    ),
-  );
   Future<void> setTelevisionKeyboard(bool value) =>
       _setting('televisionKeyboard', value);
   Future<void> setHistoryTab(bool value) => _setting('historyTab', value);

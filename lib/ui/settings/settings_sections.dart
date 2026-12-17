@@ -10,7 +10,6 @@ import '../../core_bridge.dart';
 import '../../download_preferences.dart';
 import '../../local_store.dart';
 import '../../media_controls.dart';
-import '../../mini_edge_snap.dart';
 import '../../models.dart';
 import '../../playback_preferences.dart';
 import '../../resource_settings.dart';
@@ -331,19 +330,6 @@ class SettingsSection extends StatelessWidget {
             ),
           ],
         ),
-      if (Platform.isAndroid && !television)
-        SettingsCard(
-          children: [
-            SwitchTile(
-              title: '离开应用时自动小窗',
-              subtitle: '播放中回到桌面时自动进入画中画',
-              value: preferences.autoPictureInPicture,
-              onChanged: (value) => savePreferences(
-                preferences.copyWith(autoPictureInPicture: value),
-              ),
-            ),
-          ],
-        ),
       if (Platform.isWindows || Platform.isMacOS)
         SettingsCard(
           children: [
@@ -363,35 +349,7 @@ class SettingsSection extends StatelessWidget {
   }
 
   List<Widget> _slacking(BuildContext context) => [
-    SettingsCard(
-      children: [
-        const BossKeyTile(),
-        if (Platform.isWindows)
-          ValueListenableBuilder(
-            valueListenable: miniEdgeSnap,
-            builder: (context, enabled, _) => SwitchTile(
-              title: '小窗贴边隐藏',
-              subtitle: '小窗拖到屏幕边缘时自动收起，鼠标移到边缘展开',
-              value: enabled,
-              onChanged: (value) =>
-                  saveSetting(context, () => setMiniEdgeSnap(value)),
-            ),
-          ),
-        if (Platform.isWindows)
-          ListenableBuilder(
-            listenable: Listenable.merge([miniEdgeSnap, miniEdgePause]),
-            builder: (context, _) => SwitchTile(
-              title: '贴边自动暂停',
-              subtitle: '小窗贴边收起时暂停播放，展开后继续',
-              value: miniEdgePause.value,
-              onChanged: miniEdgeSnap.value
-                  ? (value) =>
-                        saveSetting(context, () => setMiniEdgePause(value))
-                  : null,
-            ),
-          ),
-      ],
-    ),
+    SettingsCard(children: [const BossKeyTile()]),
   ];
 
   List<Widget> _download(BuildContext context) {

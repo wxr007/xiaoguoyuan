@@ -22,7 +22,6 @@ import 'cast_page.dart';
 import 'danmaku_overlay.dart';
 import '../widgets/follow_button.dart';
 import 'episode_grid.dart';
-import 'mini_player.dart';
 import 'playback_handle.dart';
 import 'playback_sheets.dart';
 import 'player_lock.dart';
@@ -42,7 +41,6 @@ class LandscapePlayerPage extends StatefulWidget {
     required this.store,
     required this.handle,
     this.onFullscreen,
-    this.onMiniWindow,
     this.followSensor = true,
     this.portraitVideo = false,
   });
@@ -50,7 +48,6 @@ class LandscapePlayerPage extends StatefulWidget {
   final PlaybackHandle handle;
   final VoidCallback? onFullscreen;
   final bool followSensor;
-  final VoidCallback? onMiniWindow;
   final bool portraitVideo;
 
   @override
@@ -557,9 +554,9 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
         ),
         SwipeControls(
           session: session,
-          enabled: full && !locked,
-          levels: session.store.playbackPreferences.swipeLevels,
-          episodes: session.store.playbackPreferences.swipeEpisodes,
+          enabled: !locked,
+          levels: full && session.store.playbackPreferences.swipeLevels,
+          episodes: full && session.store.playbackPreferences.swipeEpisodes,
           child: LayoutBuilder(
             builder: (context, constraints) => GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -754,8 +751,6 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                 () => unawaited(Navigator.maybePop(context)),
               ),
               const Spacer(),
-              if (widget.onMiniWindow case final onMiniWindow?)
-                _icon(Icons.picture_in_picture_alt_rounded, '小窗', onMiniWindow),
               _icon(Icons.settings_rounded, '播放设置', _openSettings),
             ],
           ),
@@ -907,8 +902,6 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
                 ),
               const SizedBox(width: 4),
               if (session.danmakuSupported) _danmakuButton(context),
-              if (widget.onMiniWindow case final onMiniWindow?)
-                _icon(Icons.picture_in_picture_alt_rounded, '小窗', onMiniWindow),
               _icon(
                 Icons.settings_rounded,
                 '播放设置',

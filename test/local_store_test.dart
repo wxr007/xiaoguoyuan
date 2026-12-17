@@ -159,8 +159,6 @@ void main() {
         'miniWindow': '1,2',
       });
       expect(store.configurationError, isNull);
-      expect(store.miniWindow, isNull);
-      expect(store.playbackPreferences.autoPictureInPicture, isFalse);
       expect(store.displayMode, 'auto');
       expect(store.themeMode, 'system');
       expect(store.themeColor, ThemeColor.orange);

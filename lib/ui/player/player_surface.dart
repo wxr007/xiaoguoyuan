@@ -43,7 +43,6 @@ class PlayerSurface extends StatefulWidget {
     required this.onFullscreen,
     required this.onWide,
     required this.onVolume,
-    this.onMiniWindow,
     required this.onSurface,
     required this.onSay,
   });
@@ -55,7 +54,6 @@ class PlayerSurface extends StatefulWidget {
   final VoidCallback onFullscreen;
   final VoidCallback onWide;
   final ValueChanged<double> onVolume;
-  final VoidCallback? onMiniWindow;
   final VoidCallback onSurface;
   final ValueChanged<String> onSay;
 
@@ -747,7 +745,6 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
     final showDanmaku = _session.danmakuSupported && fits(_iconSlot + 4);
     final showVolume = !widget.touch && fits(_iconSlot);
     final showFit = !_session.audio && fits(_iconSlot);
-    final showMiniWindow = widget.onMiniWindow != null && fits(_iconSlot);
     final showSleep = fits(_iconSlot);
     final showCast = castSupported && fits(_iconSlot);
     return Row(
@@ -832,12 +829,6 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
               state.volume == 0 ? '取消静音' : '静音',
               () => _session.toggleMute(),
             ),
-          ),
-        if (showMiniWindow)
-          _icon(
-            Icons.picture_in_picture_alt_rounded,
-            '画中画',
-            widget.onMiniWindow,
           ),
         if (showCast)
           _icon(Icons.cast_rounded, '投屏', () {

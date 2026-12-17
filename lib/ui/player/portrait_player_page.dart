@@ -20,7 +20,6 @@ import '../widgets/follow_button.dart';
 import 'danmaku_overlay.dart';
 import 'episode_grid.dart';
 import 'fade_presence.dart';
-import 'mini_player.dart';
 import 'playback_sheets.dart';
 import 'playback_handle.dart';
 import 'player_lock.dart';
@@ -41,13 +40,11 @@ class PortraitPlayerPage extends StatefulWidget {
     required this.handle,
     this.onFullscreen,
     this.onExitFullscreen,
-    this.onMiniWindow,
   });
   final LocalStore store;
   final PlaybackHandle handle;
   final VoidCallback? onFullscreen;
   final VoidCallback? onExitFullscreen;
-  final VoidCallback? onMiniWindow;
 
   @override
   State<PortraitPlayerPage> createState() => _PortraitPlayerPageState();
@@ -441,11 +438,7 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
   }
 
   Future<void> _openSettings() => _sheet(
-    (_) => PlaybackSettings(
-      session: _session,
-      onFailure: _saveFailed,
-      onMiniWindow: widget.onMiniWindow,
-    ),
+    (_) => PlaybackSettings(session: _session, onFailure: _saveFailed),
   );
 
   Future<void> _openEpisodes() => _sheet(

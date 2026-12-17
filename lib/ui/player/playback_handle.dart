@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -5,6 +6,10 @@ import '../../core_bridge.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../playback_session.dart';
+
+bool playerVisible(AppLifecycleState? state) =>
+    state == AppLifecycleState.resumed ||
+    state == AppLifecycleState.inactive;
 
 Player _player() => Player(
   configuration: const PlayerConfiguration(
