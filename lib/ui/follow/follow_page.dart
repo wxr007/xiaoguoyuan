@@ -463,7 +463,7 @@ class _FollowPageState extends State<FollowPage> {
       case FormFactor.phone:
         return (landscape ? 2 : 3, 10, 20);
       case FormFactor.television:
-        return (landscape ? 5 : 6, 20, 24);
+        return (landscape ? 4 : 6, 20, 24);
       case FormFactor.pad || FormFactor.window:
         final desktop = AppScope.formFactorOf(context) == FormFactor.window;
         final minimum = (desktop ? 140.0 : 120.0) * (landscape ? 1.5 : 1.0);

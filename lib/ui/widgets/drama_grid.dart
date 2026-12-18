@@ -16,22 +16,24 @@ import 'motion/motion_widgets.dart';
   double width, {
   bool landscape = false,
 }) {
-  final (base, spacing, runSpacing) =
-      switch (AppScope.formFactorOf(context)) {
-        FormFactor.phone => (3, 10.0, 22.0),
-        FormFactor.television => (
-          ((width + 20) / 120).floor().clamp(3, 8),
-          20.0,
-          24.0,
-        ),
-        FormFactor.window => (
-          math.max(2, ((width + 18) / 178).floor()),
-          18.0,
-          24.0,
-        ),
-        FormFactor.pad => ((width / 180).floor().clamp(4, 9), 18.0, 22.0),
-      };
-  return (landscape ? math.max(1, base - 1) : base, spacing, runSpacing);
+  final form = AppScope.formFactorOf(context);
+  final (base, spacing, runSpacing) = switch (form) {
+    FormFactor.phone => (3, 10.0, 22.0),
+    FormFactor.television => (
+      ((width + 20) / 120).floor().clamp(3, 8),
+      20.0,
+      24.0,
+    ),
+    FormFactor.window => (
+      math.max(2, ((width + 18) / 178).floor()),
+      18.0,
+      24.0,
+    ),
+    FormFactor.pad => ((width / 180).floor().clamp(4, 9), 18.0, 22.0),
+  };
+  if (!landscape) return (base, spacing, runSpacing);
+  if (form == FormFactor.television) return (4, spacing, runSpacing);
+  return (math.max(1, base - 1), spacing, runSpacing);
 }
 
 bool _landscapeGrid(BuildContext context) {

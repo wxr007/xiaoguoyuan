@@ -1054,10 +1054,14 @@ class _DownloadsPageState extends State<DownloadsPage>
     double width, {
     bool landscape = false,
   }) {
-    if (AppScope.formFactorOf(context) == FormFactor.phone) {
+    final form = AppScope.formFactorOf(context);
+    if (form == FormFactor.phone) {
       return (landscape ? 2 : 3, 10, 20);
     }
-    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
+    if (form == FormFactor.television && landscape) {
+      return (4, 20, 24);
+    }
+    final desktop = form == FormFactor.window;
     final minimum = (desktop ? 140.0 : 120.0) * (landscape ? 1.5 : 1.0);
     final gap = desktop ? 18.0 : 16.0;
     final columns = ((width + gap) / (minimum + gap)).floor().clamp(1, 99);
