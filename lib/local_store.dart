@@ -44,6 +44,7 @@ const _backupFlags = {
   'blurCoversButton',
   'blurCoversOnLaunch',
   'blurAllCovers',
+  'pagedWall',
 };
 const _blocked = '本地用户配置损坏，已锁定访问。原始记录已保留，请重新读取或从备份恢复。';
 const _unreadable = '读写本地记录时系统报错，已锁定访问，原有记录已保留。请稍后重新读取；反复出现时请查看日记里的报错内容。';
@@ -492,6 +493,7 @@ class LocalStore extends ChangeNotifier {
   bool get televisionKeyboard => _flag('televisionKeyboard', false);
   bool get historyTab => _flag('historyTab', true);
   bool get pureBlack => _flag('pureBlack', false);
+  bool get pagedWall => _flag('pagedWall', false);
   bool get blurCoversButton => _flag('blurCoversButton', false);
   String get blurCoversLaunch => switch (_settings['blurCoversLaunch']) {
     final String mode when coverBlurLaunchModes.containsKey(mode) => mode,
@@ -730,6 +732,7 @@ class LocalStore extends ChangeNotifier {
       _setting('televisionKeyboard', value);
   Future<void> setHistoryTab(bool value) => _setting('historyTab', value);
   Future<void> setPureBlack(bool value) => _setting('pureBlack', value);
+  Future<void> setPagedWall(bool value) => _setting('pagedWall', value);
   Future<void> setBlurCoversButton(bool value) =>
       _setting('blurCoversButton', value);
   Future<void> setBlurCoversLaunch(String value) =>
@@ -1159,6 +1162,7 @@ class LocalStore extends ChangeNotifier {
       'followSystemColor': followSystemColor,
       'themeColor': themeColor.name,
       'pureBlack': pureBlack,
+      'pagedWall': pagedWall,
       'blurCoversButton': blurCoversButton,
       'blurCoversLaunch': blurCoversLaunch,
       'blurAllCovers': blurAllCovers,

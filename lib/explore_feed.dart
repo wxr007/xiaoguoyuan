@@ -63,10 +63,16 @@ class ExploreFeed extends ChangeNotifier {
         .firstOrNull;
   }
 
-  Drama? featuredIn(CatalogCategory tab) =>
-      tab.id == recommendTab.id && resumeIn(tab) == null
-      ? _feeds[tab.id]?.items.firstOrNull
-      : null;
+  Drama? featuredIn(CatalogCategory tab) {
+    final feed = _feeds[tab.id];
+    if (feed == null ||
+        tab.id != recommendTab.id ||
+        resumeIn(tab) != null) {
+      return null;
+    }
+    if (feed.paged && feed.pageNumber != 1) return null;
+    return feed.items.firstOrNull;
+  }
 
   List<Drama> itemsIn(CatalogCategory tab) {
     final items = _feeds[tab.id]?.items ?? const <Drama>[];
@@ -131,18 +137,22 @@ class ExploreFeed extends ChangeNotifier {
         .where((board) => rankingTab(board).id == tab.id)
         .firstOrNull;
     final ranks = _rankings[tab.id] = <String, int>{};
+    final paged = store.pagedWall;
     final feed = _feeds[tab.id] = tab.id == recommendTab.id
         ? DramaFeed(
             cumulative: true,
+            paged: paged,
             load: (page, force) =>
                 _saved(catalog.recommendations(more: page > 1, force: force)),
           )
         : board != null
         ? DramaFeed(
+            paged: paged,
             load: (page, force) =>
                 _saved(_ranking(catalog, board, ranks, page, force)),
           )
         : DramaFeed(
+            paged: paged,
             cached: () => catalog.cached(tab),
             load: (page, force) => _saved(
               catalog.fetch(tab, page: page, lane: _lane(tab), force: force),
@@ -213,6 +223,10 @@ class ExploreFeed extends ChangeNotifier {
 
   void _storeChanged() {
     _open();
+    final paged = store.pagedWall;
+    for (final feed in _feeds.values) {
+      if (feed.paged != paged) unawaited(feed.setPaged(paged));
+    }
     _notify();
   }
 

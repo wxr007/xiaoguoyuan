@@ -141,4 +141,63 @@ void main() {
     expect(feed.error, isEmpty);
     expect(feed.items, [a]);
   });
+
+  test('paged feeds show one page and navigate both ways', () async {
+    final requests = <int>[];
+    final feed = feedOf(
+      DramaFeed(
+        paged: true,
+        load: (page, force) async {
+          requests.add(page);
+          return CatalogPage(
+            page == 1 ? [a, b] : [c],
+            hasMore: page == 1,
+            page: page,
+          );
+        },
+      ),
+    );
+    await feed.reload();
+    expect(feed.items, [a, b]);
+    expect(feed.pageNumber, 1);
+    expect(feed.canPreviousPage, isFalse);
+    expect(feed.canNextPage, isTrue);
+
+    await feed.loadMore();
+    expect(feed.items, [a, b]);
+
+    await feed.nextPage();
+    expect(feed.items, [c]);
+    expect(feed.pageNumber, 2);
+    expect(feed.canPreviousPage, isTrue);
+    expect(feed.canNextPage, isFalse);
+
+    await feed.previousPage();
+    expect(feed.items, [a, b]);
+    expect(feed.pageNumber, 1);
+
+    await feed.nextPage();
+    expect(feed.items, [c]);
+    expect(requests, [1, 2]);
+  });
+
+  test('paged cumulative feeds slice each answer into a page', () async {
+    final feed = feedOf(
+      DramaFeed(
+        cumulative: true,
+        paged: true,
+        load: (page, force) async => CatalogPage(
+          page == 1 ? [a] : [a, b],
+          hasMore: page == 1,
+          page: page,
+        ),
+      ),
+    );
+    await feed.reload();
+    expect(feed.items, [a]);
+    await feed.nextPage();
+    expect(feed.items, [b]);
+    await feed.previousPage();
+    expect(feed.items, [a]);
+  });
 }

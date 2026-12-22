@@ -506,7 +506,7 @@ class ExplorePageState extends State<ExplorePage> {
             ),
           ],
         );
-        return Stack(
+        final view = Stack(
           children: [
             AutoLoadMore(
               feed: feed,
@@ -537,6 +537,13 @@ class ExplorePageState extends State<ExplorePage> {
                 ),
               ),
             ),
+          ],
+        );
+        if (!feed.paged) return view;
+        return Column(
+          children: [
+            Expanded(child: view),
+            FeedPager(feed: feed, controller: controller, inset: inset),
           ],
         );
       },

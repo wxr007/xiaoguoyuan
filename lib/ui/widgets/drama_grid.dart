@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -198,7 +199,7 @@ class _AutoLoadMoreState extends State<AutoLoadMore> {
   }
 
   void _feedChanged() {
-    if (!widget.feed.canLoadMore) return;
+    if (widget.feed.paged || !widget.feed.canLoadMore) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final scrollable = _scrollable;
       if (!mounted || scrollable == null || !scrollable.mounted) return;
@@ -211,7 +212,9 @@ class _AutoLoadMoreState extends State<AutoLoadMore> {
   }
 
   bool _check(ScrollMetrics metrics, int depth, BuildContext? context) {
-    if (depth != 0 || metrics.axis != Axis.vertical) return false;
+    if (widget.feed.paged || depth != 0 || metrics.axis != Axis.vertical) {
+      return false;
+    }
     _scrollable = context;
     final feed = widget.feed;
     if (metrics.extentAfter < 600 && feed.canLoadMore) {
@@ -245,6 +248,7 @@ class FeedFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (feed.paged) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final caption = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
@@ -301,6 +305,103 @@ class FeedFooter extends StatelessWidget {
       ),
     );
   }
+}
+
+class FeedPager extends StatelessWidget {
+  const FeedPager({
+    super.key,
+    required this.feed,
+    this.controller,
+    this.inset = 16,
+  });
+  final DramaFeed feed;
+  final ScrollController? controller;
+  final double inset;
+
+  Future<void> _go(Future<void> Function() move) async {
+    final before = feed.pageNumber;
+    await move();
+    if (feed.pageNumber == before) return;
+    final scroll = controller;
+    if (scroll != null && scroll.hasClients) scroll.jumpTo(0);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: feed,
+    builder: (context, _) {
+      final theme = Theme.of(context);
+      final colors = theme.colorScheme;
+      final caption = theme.textTheme.bodySmall?.copyWith(
+        color: colors.onSurfaceVariant,
+      );
+      final Widget status;
+      if (feed.loadingMore) {
+        status = const SizedBox.square(
+          dimension: 18,
+          child: CircularProgressIndicator(strokeWidth: 2.5),
+        );
+      } else if (feed.error.isNotEmpty) {
+        status = Tooltip(
+          message: feed.error,
+          child: Text(
+            feed.error,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: caption?.copyWith(color: colors.error),
+          ),
+        );
+      } else {
+        status = Text(
+          '第 ${feed.pageNumber} 页',
+          style: theme.textTheme.titleSmall,
+        );
+      }
+      return Material(
+        color: colors.surface,
+        child: SafeArea(
+          top: false,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(
+                  color: colors.outlineVariant.withValues(alpha: .5),
+                ),
+              ),
+            ),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(inset, 8, inset, 8),
+              child: Row(
+                children: [
+                  FocusRing(
+                    radius: 999,
+                    child: TextButton.icon(
+                      onPressed: feed.canPreviousPage
+                          ? () => unawaited(_go(feed.previousPage))
+                          : null,
+                      icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                      label: const Text('上一页'),
+                    ),
+                  ),
+                  Expanded(child: Center(child: status)),
+                  FocusRing(
+                    radius: 999,
+                    child: TextButton.icon(
+                      onPressed: feed.canNextPage
+                          ? () => unawaited(_go(feed.nextPage))
+                          : null,
+                      icon: const Icon(Icons.chevron_right_rounded, size: 18),
+                      label: Text(feed.error.isNotEmpty ? '重试' : '下一页'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 class DramaGridSkeleton extends StatefulWidget {

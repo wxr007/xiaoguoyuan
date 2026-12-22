@@ -37,6 +37,7 @@ class SearchPage extends StatefulWidget {
 class _SearchPageState extends State<SearchPage> {
   late final _controller = TextEditingController(text: widget.query);
   final _focus = FocusNode();
+  final _scroll = ScrollController();
   late AppRepository _repository;
   late SourceCatalog _catalog;
   DramaFeed? _results;
@@ -46,6 +47,12 @@ class _SearchPageState extends State<SearchPage> {
   int _suggestion = 0;
   final _shownSuggestions = <Object>{};
   bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.store.addListener(_storeChanged);
+  }
 
   @override
   void didChangeDependencies() {
@@ -59,13 +66,23 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   void dispose() {
+    widget.store.removeListener(_storeChanged);
     _debounce?.cancel();
     _suggestion++;
     unawaited(_repository.cancelSuggestions());
     _results?.dispose();
     _controller.dispose();
+    _scroll.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  void _storeChanged() {
+    if (!mounted) return;
+    final results = _results;
+    if (results == null) return;
+    final paged = widget.store.pagedWall;
+    if (results.paged != paged) unawaited(results.setPaged(paged));
   }
 
   void _forget(String query) {
@@ -82,7 +99,9 @@ class _SearchPageState extends State<SearchPage> {
     _suggestion++;
     unawaited(widget.store.rememberSearch(query).catchError((Object _) {}));
     _results?.dispose();
+    if (_scroll.hasClients) _scroll.jumpTo(0);
     final results = _results = DramaFeed(
+      paged: widget.store.pagedWall,
       load: (page, _) => _catalog.search(query, page: page),
     )..addListener(() => setState(() {}));
     unawaited(results.reload());
@@ -225,38 +244,49 @@ class _SearchPageState extends State<SearchPage> {
         : 24.0;
     return LayoutBuilder(
       key: ValueKey(('results', _submitted)),
-      builder: (context, constraints) => AutoLoadMore(
-        feed: results,
-        child: CustomScrollView(
-          slivers: [
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                inset,
-                television ? 16 : 8,
-                inset,
-                0,
+      builder: (context, constraints) {
+        final view = AutoLoadMore(
+          feed: results,
+          child: CustomScrollView(
+            controller: _scroll,
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  inset,
+                  television ? 16 : 8,
+                  inset,
+                  0,
+                ),
+                sliver: DramaSliverGrid(
+                  width: constraints.maxWidth - inset * 2,
+                  items: results.items,
+                  autofocus: television,
+                  allowLandscape: widget.store.landscapeCover(widget.source.id),
+                  onOpen: _open,
+                  onMore: (drama) =>
+                      quickFollow(context, widget.store, drama),
+                ),
               ),
-              sliver: DramaSliverGrid(
-                width: constraints.maxWidth - inset * 2,
-                items: results.items,
-                autofocus: television,
-                allowLandscape: widget.store.landscapeCover(widget.source.id),
-                onOpen: _open,
-                onMore: (drama) => quickFollow(context, widget.store, drama),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  inset,
+                  8,
+                  inset,
+                  television ? 27 : 16,
+                ),
+                sliver: SliverToBoxAdapter(child: FeedFooter(feed: results)),
               ),
-            ),
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                inset,
-                8,
-                inset,
-                television ? 27 : 16,
-              ),
-              sliver: SliverToBoxAdapter(child: FeedFooter(feed: results)),
-            ),
+            ],
+          ),
+        );
+        if (!results.paged) return view;
+        return Column(
+          children: [
+            Expanded(child: view),
+            FeedPager(feed: results, controller: _scroll, inset: inset),
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 

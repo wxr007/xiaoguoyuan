@@ -237,6 +237,14 @@ class AppearanceSettings extends StatelessWidget {
                 }
               },
             ),
+            const Divider(indent: 16, endIndent: 16),
+            SwitchTile(
+              title: '分页模式',
+              subtitle: '海报墙按页浏览，用底部按钮翻页，不再自动加载下一页',
+              value: store.pagedWall,
+              onChanged: (value) =>
+                  saveSetting(context, () => store.setPagedWall(value)),
+            ),
           ],
         ),
         GroupCard(
