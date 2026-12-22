@@ -415,6 +415,17 @@ class SettingsSection extends StatelessWidget {
                   )
                 : null,
           ),
+          SwitchTile(
+            title: '过滤 HLS 广告',
+            subtitle: admin ? '跳过插播广告切片，缺段时可关闭' : adminOnly,
+            value: settings?.filterHlsAds ?? true,
+            onChanged: editable
+                ? (value) => _saveResource(
+                    context,
+                    settings.copyWith(filterHlsAds: value),
+                  )
+                : null,
+          ),
         ],
       ),
       if (Platform.isAndroid)

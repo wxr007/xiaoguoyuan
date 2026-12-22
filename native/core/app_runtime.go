@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -37,9 +38,14 @@ type Downloader struct {
 	providerRevisions map[string]uint64
 	limiter           *requestLimiter
 	proxyRouter       *proxyRouter
-	directOnce        sync.Once
-	direct            *http.Client
-	diagnostics       *diagnosticLog
+	directOnce         sync.Once
+	direct             *http.Client
+	diagnostics        *diagnosticLog
+	disableHLSAdFilter atomic.Bool
+}
+
+func (d *Downloader) filterHLSAdsEnabled() bool {
+	return d == nil || !d.disableHLSAdFilter.Load()
 }
 
 func DefaultConfig() Config { return Config{MaxPagesPerSort: 50, PageSize: 30, Retries: 2} }
