@@ -11,9 +11,9 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
-const _previewInterval = Duration(minutes: 5);
-const _previewDenseInterval = Duration(minutes: 2, seconds: 30);
-const _previewOffset = Duration(minutes: 2, seconds: 30);
+const _previewInterval = Duration(minutes: 4);
+const _previewDenseInterval = Duration(minutes: 2);
+const _previewOffset = Duration(minutes: 2);
 const _previewLimit = 120;
 const _previewConcurrency = 2;
 const _clipConcurrency = 2;
@@ -22,7 +22,7 @@ const _clipWidth = 220;
 const _clipSeconds = 2;
 const _clipFilter =
     'fps=6,scale=$_clipWidth:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4';
-const _manifestVersion = 1;
+const _manifestVersion = 2;
 
 enum PreviewState { pending, loading, ready, failed }
 

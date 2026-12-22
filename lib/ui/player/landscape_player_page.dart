@@ -1299,7 +1299,7 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
     final subtitle = episodes
         ? '共 ${session.detail.episodes.length} 集'
         : previews
-        ? '每 5 分钟'
+        ? '每 4 分钟'
         : '';
     return Material(
       color: colors.surfaceContainerLow.withValues(alpha: .94),
