@@ -56,6 +56,7 @@ type ModuleManifest struct {
 	Name              string   `json:"name"`
 	Version           string   `json:"version"`
 	Description       string   `json:"description"`
+	Category          string   `json:"category,omitempty"`
 	Runtime           string   `json:"runtime"`
 	API               int      `json:"api"`
 	Hosts             []string `json:"hosts"`
@@ -115,6 +116,7 @@ func parseModule(raw, code []byte) (*jsModule, error) {
 	if err := json.Unmarshal(raw, &manifest); err != nil {
 		return nil, fmt.Errorf("%s 无法解析：%w", moduleManifest, err)
 	}
+	manifest.Category = normalizeModuleCategory(manifest.Category)
 	if !moduleIDPattern.MatchString(manifest.ID) {
 		return nil, errors.New("模块标识只能用小写字母、数字、下划线和连字符，最长 32 个字符")
 	}

@@ -31,6 +31,7 @@ type nativeModuleInfo struct {
 	Name         string   `json:"name"`
 	Version      string   `json:"version"`
 	Description  string   `json:"description"`
+	Category     string   `json:"category,omitempty"`
 	Hosts        []string `json:"hosts"`
 	Capabilities []string `json:"capabilities"`
 	Adult        bool     `json:"adult"`
@@ -42,7 +43,7 @@ type nativeModuleInfo struct {
 
 func moduleInfo(manifest ModuleManifest) nativeModuleInfo {
 	return nativeModuleInfo{ID: manifest.ID, Name: manifest.Name, Version: manifest.Version, Description: manifest.Description,
-		Hosts: manifest.Hosts, Capabilities: manifest.Capabilities, Adult: *manifest.Adult}
+		Category: normalizeModuleCategory(manifest.Category), Hosts: manifest.Hosts, Capabilities: manifest.Capabilities, Adult: *manifest.Adult}
 }
 
 func (engine *nativeEngine) modules() ([]nativeModuleInfo, error) {

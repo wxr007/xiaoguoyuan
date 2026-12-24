@@ -4,6 +4,8 @@ class SourceModule {
     required this.name,
     this.version = '',
     this.description = '',
+    this.category = '',
+    this.kind = '',
     this.hosts = const [],
     this.capabilities = const [],
     this.adult = false,
@@ -17,6 +19,8 @@ class SourceModule {
     name: json['name'] as String? ?? '',
     version: json['version'] as String? ?? '',
     description: json['description'] as String? ?? '',
+    category: json['category'] as String? ?? '',
+    kind: json['kind'] as String? ?? '',
     hosts: (json['hosts'] as List? ?? const []).whereType<String>().toList(),
     capabilities: (json['capabilities'] as List? ?? const [])
         .whereType<String>()
@@ -31,6 +35,8 @@ class SourceModule {
   final String name;
   final String version;
   final String description;
+  final String category;
+  final String kind;
   final List<String> hosts;
   final List<String> capabilities;
   final bool adult;

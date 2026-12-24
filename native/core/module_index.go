@@ -106,6 +106,7 @@ func parseModuleIndex(raw []byte) ([]moduleIndexEntry, error) {
 		if !entry.usable() {
 			continue
 		}
+		entry.Category = normalizeModuleCategory(entry.Category)
 		if pos, exists := positions[entry.ID]; exists {
 			if prefersIndexEntry(entry, entries[pos]) {
 				entries[pos] = entry
