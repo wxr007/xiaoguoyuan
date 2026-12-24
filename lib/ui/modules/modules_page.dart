@@ -436,7 +436,7 @@ class _ModulesPageState extends State<ModulesPage>
       onUninstall: enabled ? () => _uninstall(module) : null,
     );
     final counts = countModulesByCategory(
-      modules ?? const [],
+      modules ?? const <SourceModule>[],
       moduleCategoryOfModule,
     );
     final selected = _selectedCategory(counts);
