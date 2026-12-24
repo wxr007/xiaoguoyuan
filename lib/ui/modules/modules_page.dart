@@ -167,6 +167,7 @@ class _ModulesPageState extends State<ModulesPage>
     () async => _install(
       await _repository.prepareModule(
         indexed: entry.id,
+        category: entry.category,
         bundled: entry.bundled,
       ),
     ),
@@ -407,13 +408,6 @@ class _ModulesPageState extends State<ModulesPage>
   }
 
   Widget _installedTab() {
-    final modules = switch (_modules) {
-      final loaded? => _arranged(
-        loaded,
-        _moving ?? [for (final site in SourceSite.allValues) site.id],
-      ),
-      null => null,
-    };
     final enabled = _canInstall;
     final latest = <String, ModuleIndexEntry>{};
     for (final entry in _index?.entries ?? const <ModuleIndexEntry>[]) {
@@ -423,6 +417,13 @@ class _ModulesPageState extends State<ModulesPage>
         latest[entry.id] = entry;
       }
     }
+    final modules = switch (_modules) {
+      final loaded? => _arranged([
+        for (final module in loaded)
+          module.withCategory(latest[module.id]?.category ?? ''),
+      ], _moving ?? [for (final site in SourceSite.allValues) site.id]),
+      null => null,
+    };
     Widget card(SourceModule module) => _InstalledCard(
       module: module,
       update: _updateFor(module, latest[module.id]),

@@ -408,7 +408,7 @@ func nativeDispatch(input nativeInput) (any, error) {
 	case "forgetModuleRepository":
 		return engine.forgetModuleRepository(input.URL)
 	case "prepareModule":
-		return engine.prepareModule(ctx, input.File, input.URL, input.Source, input.Bundled)
+		return engine.prepareModule(ctx, input.File, input.URL, input.Source, input.Bundled, input.Category)
 	case "installModule":
 		return engine.installModule(input.Token)
 	case "uninstallModule":

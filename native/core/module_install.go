@@ -73,7 +73,7 @@ func (engine *nativeEngine) modules() ([]nativeModuleInfo, error) {
 	return items, nil
 }
 
-func (engine *nativeEngine) prepareModule(ctx context.Context, file, address, indexed string, bundled bool) (nativeModuleInfo, error) {
+func (engine *nativeEngine) prepareModule(ctx context.Context, file, address, indexed string, bundled bool, category ...string) (nativeModuleInfo, error) {
 	var raw []byte
 	var err error
 	switch {
@@ -111,6 +111,16 @@ func (engine *nativeEngine) prepareModule(ctx context.Context, file, address, in
 	if err := os.WriteFile(filepath.Join(folder, info.Token+".zip"), raw, 0o600); err != nil {
 		return nativeModuleInfo{}, err
 	}
+	catalog := moduleCatalog{Category: normalizeModuleCategory(module.manifest.Category)}
+	if indexed != "" && len(category) > 0 {
+		if requested := normalizeModuleCategory(category[0]); requested != "" {
+			catalog.Category = requested
+		}
+	}
+	if err := writeModulePackageCatalog(engine.cacheDirectory, info.Token, catalog); err != nil {
+		return nativeModuleInfo{}, err
+	}
+	info.Category = catalog.Category
 	if installed, err := readModule(filepath.Join(engine.downloader.moduleRoot(), module.manifest.ID)); err == nil {
 		info.Installed, info.Previous = true, installed.manifest.Version
 	}
@@ -126,6 +136,7 @@ func (engine *nativeEngine) installModule(token string) (map[string]any, error) 
 	if err != nil {
 		return nil, errors.New("安装包已失效，请重新选择")
 	}
+	catalog := readModulePackageCatalog(engine.cacheDirectory, token)
 	manifest, code, err := modulePackageFiles(raw)
 	if err != nil {
 		return nil, err
@@ -134,6 +145,7 @@ func (engine *nativeEngine) installModule(token string) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
+	catalog.Category = resolveModuleCategory(module.manifest.Category, catalog)
 	d := engine.downloader
 	loadedModules.Lock()
 	defer loadedModules.Unlock()
@@ -141,13 +153,14 @@ func (engine *nativeEngine) installModule(token string) (map[string]any, error) 
 		return nil, err
 	}
 	id := module.manifest.ID
-	if err := d.writeModuleLocked(id, manifest, code); err != nil {
+	if err := d.writeModuleCatalogLocked(id, manifest, code, catalog); err != nil {
 		return nil, err
 	}
 	if err := d.markBundledRemoved(id, false); err != nil {
 		return nil, err
 	}
 	_ = os.Remove(staged)
+	_ = os.Remove(modulePackageCatalogPath(engine.cacheDirectory, token))
 	d.reloadModuleLocked(id)
 	if !registeredProviderSource(id) {
 		return nil, errors.New("模块已写入但未能加载，详见诊断日志")
@@ -173,6 +186,10 @@ func (engine *nativeEngine) uninstallModule(name string) (map[string]any, error)
 }
 
 func (d *Downloader) writeModuleLocked(id string, manifest, code []byte) error {
+	return d.writeModuleCatalogLocked(id, manifest, code, moduleCatalogForManifestBytes(manifest))
+}
+
+func (d *Downloader) writeModuleCatalogLocked(id string, manifest, code []byte, catalog moduleCatalog) error {
 	root := d.moduleRoot()
 	temporary := filepath.Join(root, "."+id+".installing")
 	if err := os.RemoveAll(temporary); err != nil {
@@ -186,6 +203,9 @@ func (d *Downloader) writeModuleLocked(id string, manifest, code []byte) error {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(temporary, moduleEntry), code, 0o600); err != nil {
+		return err
+	}
+	if err := writeModuleCatalog(temporary, catalog); err != nil {
 		return err
 	}
 	target := filepath.Join(root, id)

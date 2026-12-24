@@ -108,7 +108,11 @@ func readModule(directory string) (*jsModule, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parseModule(raw, code)
+	module, err := parseModule(raw, code)
+	if err == nil {
+		module.manifest.Category = resolveModuleCategory(module.manifest.Category, readModuleCatalog(directory))
+	}
+	return module, err
 }
 
 func parseModule(raw, code []byte) (*jsModule, error) {

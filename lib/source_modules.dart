@@ -44,6 +44,24 @@ class SourceModule {
   final String previous;
   final String token;
   final String error;
+
+  SourceModule withCategory(String value) => value.isEmpty || category.isNotEmpty
+      ? this
+      : SourceModule(
+          id: id,
+          name: name,
+          version: version,
+          description: description,
+          category: value,
+          kind: kind,
+          hosts: hosts,
+          capabilities: capabilities,
+          adult: adult,
+          installed: installed,
+          previous: previous,
+          token: token,
+          error: error,
+        );
 }
 
 class ModuleIndexEntry {
