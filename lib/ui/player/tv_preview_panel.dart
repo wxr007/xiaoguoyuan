@@ -10,7 +10,7 @@ import 'player_surface.dart' show formatClock;
 
 const _rowGap = 12.0;
 const _columns = 4;
-const _confirms = {
+final _confirms = {
   LogicalKeyboardKey.enter,
   LogicalKeyboardKey.numpadEnter,
   LogicalKeyboardKey.select,
