@@ -181,6 +181,7 @@ func (module *jsModule) descriptor() SourceDescriptor {
 		ID:                module.manifest.ID,
 		Name:              module.manifest.Name,
 		Description:       module.manifest.Description,
+		Category:          module.manifest.Category,
 		AllowEmptyCatalog: module.manifest.AllowEmptyCatalog,
 		ValidCategory:     module.validCategory,
 

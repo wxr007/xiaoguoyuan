@@ -9,6 +9,7 @@ class SourceSite {
     this.id,
     this.name,
     this.description, {
+    this.category = '',
     this.group = '',
     this.groupLabel = '',
     this.entryLabel = '',
@@ -27,6 +28,7 @@ class SourceSite {
     json['id'] as String? ?? '',
     json['name'] as String? ?? '',
     json['description'] as String? ?? '',
+    category: json['category'] as String? ?? '',
     group: json['group'] as String? ?? '',
     groupLabel: json['groupName'] as String? ?? '',
     entryLabel: json['entryName'] as String? ?? '',
@@ -44,6 +46,7 @@ class SourceSite {
   final String id;
   final String name;
   final String description;
+  final String category;
   final String group;
   final String groupLabel;
   final String entryLabel;

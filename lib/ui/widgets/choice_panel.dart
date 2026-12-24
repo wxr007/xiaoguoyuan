@@ -3,12 +3,14 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../app_scope.dart';
+import 'category_filter.dart';
 import 'focus_ring.dart';
 
 class ChoiceOption<T> {
-  const ChoiceOption(this.value, this.label);
+  const ChoiceOption(this.value, this.label, {this.group});
   final T value;
   final String label;
+  final String? group;
 }
 
 class ChoiceGrid {
@@ -131,7 +133,7 @@ Future<T?> showAnchoredPanel<T>({
   );
 }
 
-class _ChoicePanel<T> extends StatelessWidget {
+class _ChoicePanel<T> extends StatefulWidget {
   const _ChoicePanel({
     required this.form,
     required this.title,
@@ -148,11 +150,33 @@ class _ChoicePanel<T> extends StatelessWidget {
   final ChoiceAction? action;
 
   @override
+  State<_ChoicePanel<T>> createState() => _ChoicePanelState<T>();
+}
+
+class _ChoicePanelState<T> extends State<_ChoicePanel<T>> {
+  String? _group;
+
+  @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final colors = Theme.of(context).colorScheme;
+    final form = widget.form;
     final television = form == FormFactor.television;
     final spacing = television ? 12.0 : 8.0;
+    final options = widget.options;
+    final groups = <String>[];
+    for (final option in options) {
+      final group = option.group;
+      if (group != null && !groups.contains(group)) groups.add(group);
+    }
+    final grouped = groups.length > 1;
+    final active = grouped && groups.contains(_group) ? _group : null;
+    final visible = active == null
+        ? options
+        : [
+            for (final option in options)
+              if (option.group == active) option,
+          ];
+    final text = Theme.of(context).textTheme;
+    final colors = Theme.of(context).colorScheme;
     final header = Row(
       children: [
         Expanded(
@@ -160,7 +184,7 @@ class _ChoicePanel<T> extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                title,
+                widget.title,
                 style: (television ? text.headlineSmall : text.titleLarge)
                     ?.copyWith(
                       fontWeight: FontWeight.w700,
@@ -170,7 +194,7 @@ class _ChoicePanel<T> extends StatelessWidget {
                     ),
               ),
               Text(
-                '${options.length} 个',
+                '${visible.length} 个',
                 style: (television ? text.bodyMedium : text.bodySmall)
                     ?.copyWith(color: colors.onSurfaceVariant),
               ),
@@ -203,29 +227,12 @@ class _ChoicePanel<T> extends StatelessWidget {
               padding: EdgeInsets.only(
                 right: form == FormFactor.phone ? 12 : 0,
               ),
-              child: GridView.builder(
-                shrinkWrap: true,
-                padding: EdgeInsets.all(television ? 12 : 6),
-                itemCount: options.length,
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
-                  mainAxisSpacing: spacing,
-                  crossAxisSpacing: spacing,
-                  mainAxisExtent: switch (form) {
-                    FormFactor.phone => 44,
-                    FormFactor.pad || FormFactor.window => 36,
-                    FormFactor.television => 48,
-                  },
-                ),
-                itemBuilder: (context, index) => _ChoiceCell<T>(
-                  option: options[index],
-                  selected: options[index].value == selected,
-                  form: form,
-                ),
-              ),
+              child: grouped
+                  ? _grouped(options, groups, active, spacing)
+                  : _grid(options, spacing),
             ),
           ),
-          if (action case final action?)
+          if (widget.action case final action?)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: FocusRing(
@@ -242,6 +249,99 @@ class _ChoicePanel<T> extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _grid(
+    List<ChoiceOption<T>> options,
+    double spacing, {
+    bool nested = false,
+  }) {
+    final form = widget.form;
+    final television = form == FormFactor.television;
+    return GridView.builder(
+      shrinkWrap: true,
+      primary: nested ? false : null,
+      physics: nested ? const NeverScrollableScrollPhysics() : null,
+      padding: nested ? EdgeInsets.zero : EdgeInsets.all(television ? 12 : 6),
+      itemCount: options.length,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: widget.columns,
+        mainAxisSpacing: spacing,
+        crossAxisSpacing: spacing,
+        mainAxisExtent: switch (form) {
+          FormFactor.phone => 44,
+          FormFactor.pad || FormFactor.window => 36,
+          FormFactor.television => 48,
+        },
+      ),
+      itemBuilder: (context, index) => _ChoiceCell<T>(
+        option: options[index],
+        selected: options[index].value == widget.selected,
+        form: form,
+      ),
+    );
+  }
+
+  Widget _grouped(
+    List<ChoiceOption<T>> options,
+    List<String> groups,
+    String? active,
+    double spacing,
+  ) {
+    final form = widget.form;
+    final colors = Theme.of(context).colorScheme;
+    final panelColor = switch (form) {
+      FormFactor.phone || FormFactor.television => colors.surfaceContainerLow,
+      FormFactor.pad || FormFactor.window => colors.surfaceContainerHigh,
+    };
+    int count(String group) =>
+        options.where((option) => option.group == group).length;
+    final inset = form == FormFactor.television ? 12.0 : 6.0;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(inset, 4, inset, 4),
+          child: CategoryFilterBar<String>(
+            backgroundColor: panelColor,
+            selected: active,
+            options: [
+              CategoryFilterItem(null, '全部', options.length),
+              for (final group in groups)
+                CategoryFilterItem(group, group, count(group)),
+            ],
+            onSelected: (group) => setState(() => _group = group),
+          ),
+        ),
+        Flexible(
+          child: ListView(
+            shrinkWrap: true,
+            primary: false,
+            padding: EdgeInsets.all(inset),
+            children: [
+              for (final group in active == null ? groups : [active]) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 10, 6, 4),
+                  child: CategorySectionHeader(
+                    title: group,
+                    count: count(group),
+                  ),
+                ),
+                _grid(
+                  [
+                    for (final option in options)
+                      if (option.group == group) option,
+                  ],
+                  spacing,
+                  nested: true,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

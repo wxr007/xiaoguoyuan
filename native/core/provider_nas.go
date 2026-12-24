@@ -49,7 +49,7 @@ func currentNasSettings() (nasSettings, error) {
 }
 
 var nasDescriptor = SourceDescriptor{
-	ID: "nas", Name: "NAS", Description: "本地 NAS 媒体库",
+	ID: "nas", Name: "NAS", Description: "本地 NAS 媒体库", Category: "service",
 	Group: "local", GroupName: "本地", EntryName: "NAS",
 	AllowEmptyCatalog:  true,
 	ValidCategory:      func(category string) bool { return category == "all" },

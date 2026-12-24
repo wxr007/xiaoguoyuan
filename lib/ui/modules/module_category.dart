@@ -1,3 +1,4 @@
+import '../../models.dart';
 import '../../source_modules.dart';
 
 enum ModuleCategory {
@@ -57,6 +58,9 @@ ModuleCategory moduleCategoryOfEntry(ModuleIndexEntry entry) =>
 
 ModuleCategory moduleCategoryOfModule(SourceModule module) =>
     moduleCategoryOf(category: module.category, kind: module.kind);
+
+ModuleCategory moduleCategoryOfSite(SourceSite site) =>
+    moduleCategoryOf(category: site.category);
 
 List<(ModuleCategory, List<T>)> groupModulesByCategory<T>(
   Iterable<T> items,
