@@ -46,7 +46,10 @@ class ModuleIndexEntry {
     required this.name,
     required this.version,
     this.description = '',
+    this.category = '',
+    this.kind = '',
     this.repo = '',
+    this.path = '',
     this.adult = false,
     this.bundled = false,
   });
@@ -56,7 +59,10 @@ class ModuleIndexEntry {
         name: json['name'] as String? ?? '',
         version: json['version'] as String? ?? '',
         description: json['description'] as String? ?? '',
+        category: json['category'] as String? ?? '',
+        kind: json['kind'] as String? ?? '',
         repo: json['repo'] as String? ?? '',
+        path: json['path'] as String? ?? '',
         adult: json['adult'] == true,
         bundled: json['bundled'] == true,
       );
@@ -64,15 +70,65 @@ class ModuleIndexEntry {
   final String name;
   final String version;
   final String description;
+  final String category;
+  final String kind;
   final String repo;
+  final String path;
   final bool adult;
   final bool bundled;
 }
 
+class ModuleRepositoryRecord {
+  const ModuleRepositoryRecord({
+    required this.url,
+    required this.updatedAt,
+    required this.count,
+  });
+  factory ModuleRepositoryRecord.fromJson(Map<String, dynamic> json) =>
+      ModuleRepositoryRecord(
+        url: json['url'] as String? ?? '',
+        updatedAt: json['updatedAt'] as String? ?? '',
+        count: json['count'] as int? ?? 0,
+      );
+  final String url;
+  final String updatedAt;
+  final int count;
+}
+
+class ModuleRepository {
+  const ModuleRepository({
+    required this.url,
+    required this.official,
+    required this.updatedAt,
+    required this.count,
+    required this.history,
+  });
+  factory ModuleRepository.fromJson(Map<String, dynamic> json) =>
+      ModuleRepository(
+        url: json['url'] as String? ?? '',
+        official: json['official'] == true,
+        updatedAt: json['updatedAt'] as String? ?? '',
+        count: json['count'] as int? ?? 0,
+        history: [
+          for (final row in json['history'] as List? ?? const [])
+            ModuleRepositoryRecord.fromJson(
+              Map<String, dynamic>.from(row as Map),
+            ),
+        ],
+      );
+  final String url;
+  final bool official;
+  final String updatedAt;
+  final int count;
+  final List<ModuleRepositoryRecord> history;
+  String get label => official ? '默认仓库' : url;
+}
+
 class ModuleStore {
-  const ModuleStore(this.entries, {this.warning = ''});
+  const ModuleStore(this.entries, {this.warning = '', this.repository});
   final List<ModuleIndexEntry> entries;
   final String warning;
+  final ModuleRepository? repository;
 }
 
 bool isNewerModuleVersion(String latest, String installed) {

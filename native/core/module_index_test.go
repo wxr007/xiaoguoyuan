@@ -63,7 +63,7 @@ func TestModuleIndexInstallFallsBackAndVerifies(t *testing.T) {
 	moduleFileAddresses = []string{server.URL + "/stale/%s/%s/%s", server.URL + "/files/%s/%s/%s"}
 	t.Cleanup(func() { moduleIndexAddresses, moduleFileAddresses = addresses, patterns })
 
-	engine := &nativeEngine{downloader: &Downloader{cfg: Config{dataDir: t.TempDir()}, client: server.Client()}, cacheDirectory: t.TempDir()}
+	engine := &nativeEngine{downloader: &Downloader{cfg: Config{dataDir: t.TempDir()}, client: server.Client()}, cacheDirectory: t.TempDir(), directory: t.TempDir()}
 	ctx := context.Background()
 	entries, mirror, err := engine.moduleIndex(ctx)
 	if err != nil || mirror != 1 || len(entries) != 3 || entries[0].ID != "jsexample" || entries[1].ID != "renamed" || entries[2].ID != "tampered" {

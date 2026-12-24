@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -22,16 +23,29 @@ const (
 
 var (
 	moduleIndexAddresses = []string{
-		"https://raw.githubusercontent.com/guoapp-modules/index/main/index.json",
-		"https://cdn.jsdelivr.net/gh/guoapp-modules/index@main/index.json",
+		"https://raw.githubusercontent.com/zhao-zg/index/main/index.json",
+		"https://cdn.jsdelivr.net/gh/zhao-zg/index@main/index.json",
+		"https://fastly.jsdelivr.net/gh/zhao-zg/index@main/index.json",
+		"https://testingcf.jsdelivr.net/gh/zhao-zg/index@main/index.json",
+		"https://gh-proxy.org/https://raw.githubusercontent.com/zhao-zg/index/main/index.json",
+		"https://gh-proxy.com/https://raw.githubusercontent.com/zhao-zg/index/main/index.json",
+		"https://edgeone.gh-proxy.org/https://raw.githubusercontent.com/zhao-zg/index/main/index.json",
+		"https://ghfast.top/https://raw.githubusercontent.com/zhao-zg/index/main/index.json",
 	}
 	moduleFileAddresses = []string{
 		"https://raw.githubusercontent.com/%s/%s/%s",
 		"https://cdn.jsdelivr.net/gh/%s@%s/%s",
+		"https://fastly.jsdelivr.net/gh/%s@%s/%s",
+		"https://testingcf.jsdelivr.net/gh/%s@%s/%s",
+		"https://gh-proxy.org/https://raw.githubusercontent.com/%s/%s/%s",
+		"https://gh-proxy.com/https://raw.githubusercontent.com/%s/%s/%s",
+		"https://edgeone.gh-proxy.org/https://raw.githubusercontent.com/%s/%s/%s",
+		"https://ghfast.top/https://raw.githubusercontent.com/%s/%s/%s",
 	}
 	moduleIndexRepo = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 	moduleIndexTag  = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
 	moduleIndexHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	moduleIndexPart = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 )
 
 type moduleIndexEntry struct {
@@ -39,18 +53,40 @@ type moduleIndexEntry struct {
 	Name        string            `json:"name"`
 	Version     string            `json:"version"`
 	Description string            `json:"description"`
+	Category    string            `json:"category,omitempty"`
+	Kind        string            `json:"kind,omitempty"`
 	API         int               `json:"api"`
 	Adult       bool              `json:"adult"`
 	Repo        string            `json:"repo"`
 	Tag         string            `json:"tag"`
+	Path        string            `json:"path,omitempty"`
 	SHA256      map[string]string `json:"sha256"`
 	Bundled     bool              `json:"bundled,omitempty"`
 }
 
 func (entry moduleIndexEntry) usable() bool {
-	return entry.API == moduleAPIVersion && moduleIDPattern.MatchString(entry.ID) && strings.TrimSpace(entry.Name) != "" &&
-		moduleIndexRepo.MatchString(entry.Repo) && moduleIndexTag.MatchString(entry.Tag) &&
+	return entry.API >= moduleMinAPIVersion && entry.API <= moduleAPIVersion && moduleIDPattern.MatchString(entry.ID) && strings.TrimSpace(entry.Name) != "" &&
+		moduleIndexRepo.MatchString(entry.Repo) && moduleIndexTag.MatchString(entry.Tag) && validModuleIndexPath(entry.Path) &&
 		moduleIndexHash.MatchString(entry.SHA256[moduleManifest]) && moduleIndexHash.MatchString(entry.SHA256[moduleEntry])
+}
+
+func validModuleIndexPath(value string) bool {
+	if value == "" {
+		return true
+	}
+	for _, part := range strings.Split(value, "/") {
+		if part == "." || part == ".." || !moduleIndexPart.MatchString(part) {
+			return false
+		}
+	}
+	return true
+}
+
+func prefersIndexEntry(candidate, existing moduleIndexEntry) bool {
+	if candidate.API != existing.API {
+		return candidate.API > existing.API
+	}
+	return newerModuleVersion(candidate.Version, existing.Version)
 }
 
 func parseModuleIndex(raw []byte) ([]moduleIndexEntry, error) {
@@ -65,27 +101,109 @@ func parseModuleIndex(raw []byte) ([]moduleIndexEntry, error) {
 		return nil, fmt.Errorf("索引格式为第 %d 版，请更新应用", index.Format)
 	}
 	entries := []moduleIndexEntry{}
+	positions := map[string]int{}
 	for _, entry := range index.Modules {
-		if entry.usable() {
-			entries = append(entries, entry)
+		if !entry.usable() {
+			continue
 		}
+		if pos, exists := positions[entry.ID]; exists {
+			if prefersIndexEntry(entry, entries[pos]) {
+				entries[pos] = entry
+			}
+			continue
+		}
+		positions[entry.ID] = len(entries)
+		entries = append(entries, entry)
 	}
 	return entries, nil
 }
 
 func (engine *nativeEngine) moduleIndex(ctx context.Context) ([]moduleIndexEntry, int, error) {
-	var failures []string
-	for mirror, address := range moduleIndexAddresses {
-		raw, err := engine.fetchModuleResource(ctx, address, moduleIndexBytes)
-		if err == nil {
-			var entries []moduleIndexEntry
-			if entries, err = parseModuleIndex(raw); err == nil {
-				return entries, mirror, nil
+	return engine.fetchModuleIndex(ctx, engine.currentModuleIndexAddresses())
+}
+
+func (engine *nativeEngine) fetchModuleIndex(ctx context.Context, addresses []string) ([]moduleIndexEntry, int, error) {
+	count := len(addresses)
+	if count == 0 {
+		return nil, 0, errors.New("读取模块索引失败：无可用镜像")
+	}
+	type mirrorResult struct {
+		mirror  int
+		entries []moduleIndexEntry
+		err     error
+	}
+	raceCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results := make(chan mirrorResult, count)
+	launch := func(idx int) {
+		address := addresses[idx]
+		go func() {
+			raw, err := engine.fetchModuleResource(raceCtx, address, moduleIndexBytes)
+			if err == nil {
+				var entries []moduleIndexEntry
+				if entries, err = parseModuleIndex(raw); err == nil {
+					results <- mirrorResult{mirror: idx, entries: entries}
+					return
+				}
+			}
+			results <- mirrorResult{mirror: idx, err: err}
+		}()
+	}
+	failures := make([]string, count)
+	launched, completed := 0, 0
+	launch(0)
+	launched = 1
+	timer := time.NewTimer(250 * time.Millisecond)
+	defer timer.Stop()
+	for completed < count {
+		if launched < count {
+			select {
+			case out := <-results:
+				completed++
+				if out.err == nil {
+					return out.entries, out.mirror, nil
+				}
+				failures[out.mirror] = out.err.Error()
+				if completed == launched {
+					launch(launched)
+					launched++
+					if !timer.Stop() {
+						select {
+						case <-timer.C:
+						default:
+						}
+					}
+					timer.Reset(250 * time.Millisecond)
+				}
+			case <-timer.C:
+				launch(launched)
+				launched++
+				if launched < count {
+					timer.Reset(250 * time.Millisecond)
+				}
+			case <-ctx.Done():
+				return nil, 0, ctx.Err()
+			}
+		} else {
+			select {
+			case out := <-results:
+				completed++
+				if out.err == nil {
+					return out.entries, out.mirror, nil
+				}
+				failures[out.mirror] = out.err.Error()
+			case <-ctx.Done():
+				return nil, 0, ctx.Err()
 			}
 		}
-		failures = append(failures, err.Error())
 	}
-	return nil, 0, fmt.Errorf("读取模块索引失败：%s", strings.Join(failures, "；"))
+	nonEmpty := failures[:0]
+	for _, f := range failures {
+		if f != "" {
+			nonEmpty = append(nonEmpty, f)
+		}
+	}
+	return nil, 0, fmt.Errorf("读取模块索引失败：%s", strings.Join(nonEmpty, "；"))
 }
 
 func (engine *nativeEngine) moduleStore(ctx context.Context) (map[string]any, error) {
@@ -94,8 +212,11 @@ func (engine *nativeEngine) moduleStore(ctx context.Context) (map[string]any, er
 	if err != nil && len(bundled) == 0 {
 		return nil, err
 	}
+	if err == nil {
+		engine.touchModuleRepository(engine.currentModuleRepositoryAddress(), len(entries))
+	}
 	items := append(bundled, entries...)
-	result := map[string]any{"items": items}
+	result := map[string]any{"items": items, "repository": engine.moduleRepositoryStatus()}
 	if err != nil {
 		result["warning"] = err.Error()
 	}
@@ -132,10 +253,11 @@ func (engine *nativeEngine) indexedModulePackage(ctx context.Context, id string,
 }
 
 func (engine *nativeEngine) fetchIndexedFile(ctx context.Context, entry moduleIndexEntry, mirror int, name string, limit int) ([]byte, error) {
+	file := path.Join(entry.Path, name)
 	var failures []string
 	for offset := range moduleFileAddresses {
 		pattern := moduleFileAddresses[(mirror+offset)%len(moduleFileAddresses)]
-		data, err := engine.fetchModuleResource(ctx, fmt.Sprintf(pattern, entry.Repo, entry.Tag, name), limit)
+		data, err := engine.fetchModuleResource(ctx, fmt.Sprintf(pattern, entry.Repo, entry.Tag, file), limit)
 		if err == nil {
 			sum := sha256.Sum256(data)
 			if hex.EncodeToString(sum[:]) == entry.SHA256[name] {

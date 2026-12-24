@@ -166,6 +166,9 @@ type nativeEngine struct {
 	playbackCancel      context.CancelFunc
 	sourceCatalogMu     sync.Mutex
 	sourceCatalogs      map[string]chan struct{}
+	repositoryMu        sync.Mutex
+	repository          moduleRepositoryConfig
+	repositoryLoaded    bool
 }
 
 var nativeState struct {
@@ -398,6 +401,12 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return map[string]any{"items": items}, err
 	case "moduleIndex":
 		return engine.moduleStore(ctx)
+	case "moduleRepository":
+		return engine.moduleRepositoryStatus(), nil
+	case "switchModuleRepository":
+		return engine.switchModuleRepository(ctx, input.URL)
+	case "forgetModuleRepository":
+		return engine.forgetModuleRepository(input.URL)
 	case "prepareModule":
 		return engine.prepareModule(ctx, input.File, input.URL, input.Source, input.Bundled)
 	case "installModule":

@@ -42,7 +42,7 @@ func TestBundledModulesInstallRespectRemovalAndVersions(t *testing.T) {
 	moduleIndexAddresses = []string{server.URL + "/index.json"}
 	t.Cleanup(func() { moduleIndexAddresses = addresses })
 
-	engine := &nativeEngine{downloader: &Downloader{cfg: Config{dataDir: t.TempDir()}, client: server.Client()}, cacheDirectory: t.TempDir()}
+	engine := &nativeEngine{downloader: &Downloader{cfg: Config{dataDir: t.TempDir()}, client: server.Client()}, cacheDirectory: t.TempDir(), directory: t.TempDir()}
 	d := engine.downloader
 	t.Cleanup(func() {
 		if _, err := engine.uninstallModule("jsexample"); err != nil {

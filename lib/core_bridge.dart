@@ -173,6 +173,12 @@ abstract class AppRepository {
   bool get supportsSourceManagement => false;
   Future<List<SourceModule>> modules() async => const [];
   Future<ModuleStore> moduleIndex() async => throw AppFailure('当前环境不支持模块商店');
+  Future<ModuleRepository> moduleRepository() async =>
+      throw AppFailure('当前环境不支持在线仓库管理');
+  Future<ModuleRepository> switchModuleRepository(String url) async =>
+      throw AppFailure('当前环境不支持在线仓库管理');
+  Future<ModuleRepository> forgetModuleRepository(String url) async =>
+      throw AppFailure('当前环境不支持在线仓库管理');
   Future<SourceModule> prepareModule({
     String file = '',
     String url = '',
@@ -920,10 +926,42 @@ class NativeRepository extends AppRepository {
   Future<ModuleStore> moduleIndex() async {
     _adminPermission();
     final result = await _call({'action': 'moduleIndex'});
-    return ModuleStore([
-      for (final row in result['items'] as List? ?? const [])
-        ModuleIndexEntry.fromJson(Map<String, dynamic>.from(row as Map)),
-    ], warning: result['warning'] as String? ?? '');
+    return ModuleStore(
+      [
+        for (final row in result['items'] as List? ?? const [])
+          ModuleIndexEntry.fromJson(Map<String, dynamic>.from(row as Map)),
+      ],
+      warning: result['warning'] as String? ?? '',
+      repository: result['repository'] is Map
+          ? ModuleRepository.fromJson(
+              Map<String, dynamic>.from(result['repository'] as Map),
+            )
+          : null,
+    );
+  }
+
+  @override
+  Future<ModuleRepository> moduleRepository() async {
+    _adminPermission();
+    return ModuleRepository.fromJson(
+      await _call({'action': 'moduleRepository'}),
+    );
+  }
+
+  @override
+  Future<ModuleRepository> switchModuleRepository(String url) async {
+    _adminPermission();
+    return ModuleRepository.fromJson(
+      await _call({'action': 'switchModuleRepository', 'url': url}),
+    );
+  }
+
+  @override
+  Future<ModuleRepository> forgetModuleRepository(String url) async {
+    _adminPermission();
+    return ModuleRepository.fromJson(
+      await _call({'action': 'forgetModuleRepository', 'url': url}),
+    );
   }
 
   @override

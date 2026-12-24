@@ -13,6 +13,7 @@ import '../../source_modules.dart';
 import '../app_scope.dart';
 import '../settings/settings_rows.dart';
 import 'module_install.dart';
+import 'module_repository_page.dart';
 import '../settings/sorani_account_view.dart';
 import '../widgets/bar_button.dart';
 import '../widgets/focus_ring.dart';
@@ -438,8 +439,21 @@ class _ModulesPageState extends State<ModulesPage>
             missing.containsKey(b.id) ? 0 : 1,
           ),
         );
+    final repository = bundled ? null : _index?.repository;
     return _list([
       if (warning.isNotEmpty) _Note(warning),
+      if (repository != null)
+        SettingsCard(
+          children: [
+            SettingsTile(
+              icon: Icons.cloud_outlined,
+              title: '在线仓库',
+              subtitle: repository.official ? '默认仓库' : repository.url,
+              value: repository.count > 0 ? '${repository.count}' : null,
+              onTap: _openRepository,
+            ),
+          ],
+        ),
       if (!bundled && entries.isNotEmpty)
         SettingsCard(
           children: [
@@ -493,6 +507,18 @@ class _ModulesPageState extends State<ModulesPage>
       ),
     ]);
   }
+
+  Future<void> _openRepository() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => ModuleRepositoryPage(
+        repository: _index?.repository,
+        onChanged: () {
+          _loadIndex();
+          _refresh();
+        },
+      ),
+    ),
+  );
 
   Widget? _refreshButton() => _tabs.index == 1
       ? BarButton(

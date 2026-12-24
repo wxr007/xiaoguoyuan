@@ -18,13 +18,14 @@ import (
 )
 
 const (
-	moduleAPIVersion  = 1
-	moduleRuntimeJS   = "js"
-	moduleDirectory   = "modules"
-	moduleManifest    = "manifest.json"
-	moduleEntry       = "main.js"
-	moduleEntryBytes  = 4 << 20
-	moduleStatePrefix = "module-"
+	moduleMinAPIVersion = 1
+	moduleAPIVersion    = 1
+	moduleRuntimeJS     = "js"
+	moduleDirectory     = "modules"
+	moduleManifest      = "manifest.json"
+	moduleEntry         = "main.js"
+	moduleEntryBytes    = 4 << 20
+	moduleStatePrefix   = "module-"
 )
 
 var moduleIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
