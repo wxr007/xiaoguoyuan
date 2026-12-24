@@ -508,6 +508,7 @@ class LocalStore extends ChangeNotifier {
   String get nasRoot => _text('nasRoot');
   bool get nasAutoUpload => _flag('nasAutoUpload', false);
   bool get nasSkipUploaded => _flag('nasSkipUploaded', true);
+  bool get nasUploadBySource => _flag('nasUploadBySource', true);
   bool get nasConfigured => nasUrl.trim().isNotEmpty;
 
   /// 本地记录的上传标记；文件大小变了（重下、重转）就算作没传过。
@@ -714,6 +715,40 @@ class LocalStore extends ChangeNotifier {
       _setting('nasAutoUpload', value);
   Future<void> setNasSkipUploaded(bool value) =>
       _setting('nasSkipUploaded', value);
+  Future<void> setNasUploadBySource(bool value) =>
+      _setting('nasUploadBySource', value);
+
+  /// 在 NAS 上移动剧目录后，本地「已上传」标记里的远端路径前缀一起改掉。
+  Future<void> rewriteNasUploadRemote(String fromPrefix, String toPrefix) {
+    if (fromPrefix.isEmpty || fromPrefix == toPrefix) return Future.value();
+    final epoch = _epoch;
+    return _queue(() async {
+      if (locked || epoch != _epoch) return;
+      var changed = false;
+      final next = <String, NasUploadMark>{};
+      for (final entry in _nasUploads.entries) {
+        final mark = entry.value;
+        if (mark.remote.startsWith(fromPrefix)) {
+          next[entry.key] = NasUploadMark(
+            size: mark.size,
+            remote: toPrefix + mark.remote.substring(fromPrefix.length),
+            at: mark.at,
+          );
+          changed = true;
+        } else {
+          next[entry.key] = mark;
+        }
+      }
+      if (!changed) return;
+      await _write(_userFile(_current, 'nasUploads'), {
+        for (final entry in next.entries) entry.key: entry.value.toJson(),
+      });
+      _nasUploads
+        ..clear()
+        ..addAll(next);
+      _notify();
+    });
+  }
   Future<void> setFollowSystemColor(bool value) =>
       _setting('followSystemColor', value);
   Future<void> setThemeColor(ThemeColor value) =>

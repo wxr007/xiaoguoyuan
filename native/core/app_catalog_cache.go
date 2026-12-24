@@ -272,13 +272,13 @@ func (engine *nativeEngine) saveCatalogCache(source string, result *nativeCatalo
 	defer engine.mu.Unlock()
 	previous := engine.catalogs[source]
 	state := engine.catalogStates[source]
+	base, _, categorized := strings.Cut(source, "|")
+	descriptor, _ := registeredDescriptor(base)
 	var items []LibraryDrama
 	if result.Page == 1 {
 		items = result.Items
-		base, _, _ := strings.Cut(source, "|")
-		descriptor, _ := registeredDescriptor(base)
 		// 目录型站源（NAS）每次返回的就是全量目录：删掉的条目不能被旧缓存补回来。
-		if len(previous) > 0 && !(descriptor.AllowEmptyCatalog && base == source) {
+		if len(previous) > 0 && !descriptor.AllowEmptyCatalog {
 			old := make(map[string]LibraryDrama, len(previous))
 			for _, item := range previous {
 				old[item.ID] = item
@@ -320,7 +320,7 @@ func (engine *nativeEngine) saveCatalogCache(source string, result *nativeCatalo
 		result.Fresh = true
 	}
 	engine.catalogStates[source] = state
-	if base, _, categorized := strings.Cut(source, "|"); categorized {
+	if categorized && !descriptor.AllowEmptyCatalog {
 		engine.catalogs[base] = mergeNativeCatalog(engine.catalogs[base], items)
 	}
 	err := engine.writeCatalogDiskLocked()

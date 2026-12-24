@@ -88,9 +88,8 @@ class ExploreFeed extends ChangeNotifier {
   Future<void> refresh() async {
     final catalog = _catalog;
     if (catalog == null) return;
-    if (catalog.categories.length == 1) {
-      unawaited(_loadCategories(catalog, force: true));
-    }
+    // 分类可能随目录/站源变化（NAS 分类就是目录），刷新时一并重扫。
+    unawaited(_loadCategories(catalog, force: true));
     await _feed?.reload(force: true);
   }
 

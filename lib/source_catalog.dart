@@ -28,6 +28,9 @@ class SourceCatalog {
 
   bool get recommends => source.recommends;
 
+  /// 目录型站源（NAS）的分类直接来自 NAS 的一级目录，不再根据剧集题材推断本地分类。
+  bool get directoryCategories => source.id == 'nas';
+
   List<RankingBoard> get boards => _boards;
 
   List<CatalogCategory> get categories {
@@ -40,7 +43,7 @@ class SourceCatalog {
     final topics = remote.any(
       (category) => category.id.startsWith(topicPrefix),
     );
-    final local = topics
+    final local = topics || directoryCategories
         ? const <String>[]
         : ({
             for (final drama in _library.values) categoryName(drama.category),
@@ -63,7 +66,11 @@ class SourceCatalog {
           if (board.source == source.id) board,
       ];
     } catch (_) {}
-    _remote = await repository.categories(source.id, force: force);
+    try {
+      _remote = await repository.categories(source.id, force: force);
+    } catch (_) {
+      // 没有分类的站源（或 NAS 里还没有分类目录）保留空分类即可。
+    }
   }
 
   Future<RankingPage> ranking(

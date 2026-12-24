@@ -77,19 +77,27 @@ class NasUploadProgress {
       size > 0 ? (sent / size).clamp(0.0, 1.0) : 0.0;
 }
 
-String nasFolder(Drama drama) => safeFileName(drama.title);
-
-String nasSeasonFolder(Drama drama) => '${nasFolder(drama)}/Season 01';
-
-String nasPosterPath(Drama drama) => '${nasFolder(drama)}/poster.jpg';
-
-String nasNfoPath(Drama drama) => '${nasFolder(drama)}/tvshow.nfo';
-
-String nasRelativePath(Drama drama, int number) {
-  final title = nasFolder(drama);
-  final episode = '$number'.padLeft(2, '0');
-  return '$title/Season 01/S01E$episode.mp4';
+/// NAS 上剧集所在目录：`站源显示名/剧名`，分类为空时就是 `剧名`。
+String nasShowDir(Drama drama, {String category = ''}) {
+  final title = safeFileName(drama.title);
+  final group = category.trim().isEmpty ? '' : safeFileName(category);
+  return group.isEmpty || group == title ? title : '$group/$title';
 }
+
+String nasSeasonFolder(String showDir) => '$showDir/Season 01';
+
+String nasPosterPath(String showDir) => '$showDir/poster.jpg';
+
+String nasNfoPath(String showDir) => '$showDir/tvshow.nfo';
+
+String nasEpisodePath(String showDir, int number) {
+  final episode = '$number'.padLeft(2, '0');
+  return '$showDir/Season 01/S01E$episode.mp4';
+}
+
+/// 只按剧名拼的路径（没有分类前缀）。
+String nasRelativePath(Drama drama, int number) =>
+    nasEpisodePath(nasShowDir(drama), number);
 
 String nasShowNfo(
   Drama drama, {
@@ -204,8 +212,15 @@ Future<NasUploadResult> uploadToNas(
       break;
     }
     final drama = group.first.drama;
+    final showDir = await _resolveNasShowDir(
+      client,
+      store,
+      drama,
+      group,
+      bySource: store.nasUploadBySource,
+    );
     try {
-      await client.ensureDirectory(nasSeasonFolder(drama));
+      await client.ensureDirectory(nasSeasonFolder(showDir));
     } catch (error) {
       for (final job in group) {
         failures['${drama.title} 第 ${job.episode.number} 集'] = '$error';
@@ -216,7 +231,7 @@ Future<NasUploadResult> uploadToNas(
     }
 
     try {
-      final poster = nasPosterPath(drama);
+      final poster = nasPosterPath(showDir);
       if (!await client.exists(poster)) {
         final path = await repository.cover(drama);
         final file = File(path);
@@ -229,7 +244,7 @@ Future<NasUploadResult> uploadToNas(
       final groupBytes = group.fold<int>(0, (sum, job) => sum + job.bytes);
       final source = SourceSite.byId(drama.source).name;
       await client.uploadText(
-        nasNfoPath(drama),
+        nasNfoPath(showDir),
         nasShowNfo(
           drama,
           episodes: episodes,
@@ -271,7 +286,7 @@ Future<NasUploadResult> uploadToNas(
           continue;
         }
         final length = await file.length();
-        final relative = nasRelativePath(drama, job.episode.number);
+        final relative = nasEpisodePath(showDir, job.episode.number);
         currentSize = length;
         currentSent = 0;
         expected = math.max(expected - job.bytes + length, bytesDone + length);
@@ -371,7 +386,9 @@ Future<NasVerifyResult> verifyNasUploads(
   for (var index = 0; index < targets.length; index++) {
     final job = targets[index];
     try {
-      final relative = nasRelativePath(job.drama, job.episode.number);
+      final relative =
+          store.nasUploadMark(job.drama, job.episode.number)?.remote ??
+          nasRelativePath(job.drama, job.episode.number);
       if (await client.exists(relative)) {
         checked++;
       } else {
@@ -405,4 +422,68 @@ Future<void> _mark(
       ),
     );
   } catch (_) {}
+}
+
+/// 从单集远端路径推出剧目录：`红果/剧名/Season 01/S01E01.mp4` → `红果/剧名`。
+String _showDirFromRemote(String remote) {
+  final parts = [
+    for (final part in remote.split('/'))
+      if (part.isNotEmpty) part,
+  ];
+  if (parts.length < 3) return '';
+  if (parts[parts.length - 2] != 'Season 01') return '';
+  if (!parts.last.startsWith('S01E')) return '';
+  return parts.sublist(0, parts.length - 2).join('/');
+}
+
+Future<bool> _nasExists(WebDavClient client, String relative) async {
+  try {
+    return await client.exists(relative);
+  } catch (_) {
+    return false;
+  }
+}
+
+/// 决定这次传到 NAS 的剧目录：优先沿用上次的/已有目录（不重复建剧），
+/// 都没有时按设置放进「站源/剧名」或「剧名」。
+Future<String> _resolveNasShowDir(
+  WebDavClient client,
+  LocalStore store,
+  Drama drama,
+  List<DownloadJob> jobs, {
+  required bool bySource,
+}) async {
+  final title = safeFileName(drama.title);
+  // 1. 本地标记记住了上次的远端位置，用户手动挪过分类也照着它来。
+  for (final job in jobs) {
+    final mark = store.nasUploadMark(drama, job.episode.number);
+    if (mark == null) continue;
+    final dir = _showDirFromRemote(mark.remote);
+    if (dir.isNotEmpty && await _nasExists(client, dir)) return dir;
+  }
+  final rawSource = SourceSite.byId(drama.source).name.trim();
+  final sourceName = rawSource.isEmpty ? '' : safeFileName(rawSource);
+  final preferred = bySource && sourceName.isNotEmpty && sourceName != title
+      ? '$sourceName/$title'
+      : title;
+  if (await _nasExists(client, preferred)) return preferred;
+  if (preferred != title && await _nasExists(client, title)) return title;
+  // 2. 可能已经在某个分类目录里（手动分的）：扫一遍根目录的一级目录。
+  try {
+    final entries = await client.list('');
+    for (final entry in entries) {
+      if (!entry.isDirectory) continue;
+      final name = entry.name;
+      if (name == title ||
+          name.startsWith('.') ||
+          name.startsWith('@') ||
+          name.startsWith('#') ||
+          name.startsWith(r'$')) {
+        continue;
+      }
+      final candidate = '$name/$title';
+      if (await _nasExists(client, candidate)) return candidate;
+    }
+  } catch (_) {}
+  return preferred;
 }

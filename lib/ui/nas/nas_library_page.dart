@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../download_merge.dart';
 import '../../local_store.dart';
 import '../../webdav_client.dart';
 import 'nas_player_page.dart';
@@ -22,6 +23,7 @@ class _NasLibraryPageState extends State<NasLibraryPage> {
     root: widget.store.nasRoot,
   );
   final _stack = <String>[];
+  static final _seasonFolder = RegExp(r'^season\s*\d+$', caseSensitive: false);
   List<WebDavEntry> _entries = const [];
   bool _loading = true;
   String? _error;
@@ -95,6 +97,65 @@ class _NasLibraryPageState extends State<NasLibraryPage> {
     );
   }
 
+  /// 长按目录：移动到某个分类（输入分类名，留空移回 NAS 根目录）。
+  Future<void> _move(WebDavEntry entry) async {
+    final controller = TextEditingController();
+    final source = entry.path;
+    final target = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('移动「${entry.name}」'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            const Text('填分类名会移到「分类/目录名」并建在 NAS 根目录；留空则移回 NAS 根目录。'),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: '分类名',
+                hintText: '例如 红果 / 家庭',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('移动'),
+          ),
+        ],
+      ),
+    );
+    if (target == null || !mounted) return;
+    final group = target.isEmpty ? '' : safeFileName(target);    final destination = group.isEmpty ? entry.name : '$group/${entry.name}';
+    if (destination == source) return;
+    setState(() => _loading = true);
+    try {
+      if (group.isNotEmpty) await _client.ensureDirectory(group);
+      await _client.move(source, destination);
+      await widget.store.rewriteNasUploadRemote('$source/', '$destination/');
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('已移动到 $destination')));
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('移动失败：$error')));
+      }
+    }
+    if (mounted) await _load();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -149,13 +210,15 @@ class _NasLibraryPageState extends State<NasLibraryPage> {
       separatorBuilder: (context, index) => const Divider(height: 1),
       itemBuilder: (context, index) {
         final entry = _entries[index];
+        final movable =
+            entry.isDirectory && !_seasonFolder.hasMatch(entry.name.trim());
         return ListTile(
           leading: Icon(
             entry.isDirectory ? Icons.folder_rounded : Icons.movie_rounded,
           ),
           title: Text(entry.name, maxLines: 2, overflow: TextOverflow.ellipsis),
           subtitle: entry.isDirectory
-              ? const Text('文件夹')
+              ? Text(movable ? '文件夹 · 长按可移动到分类' : '文件夹')
               : Text(_size(entry.size)),
           onTap: () {
             if (entry.isDirectory) {
@@ -164,6 +227,7 @@ class _NasLibraryPageState extends State<NasLibraryPage> {
               unawaited(_play(entry));
             }
           },
+          onLongPress: movable ? () => unawaited(_move(entry)) : null,
         );
       },
     );

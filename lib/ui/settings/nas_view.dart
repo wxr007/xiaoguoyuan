@@ -3,6 +3,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../local_store.dart';
 import '../../nas_config_server.dart';
+import '../../nas_organize.dart';
 import '../../webdav_client.dart';
 import '../app_scope.dart';
 import '../widgets/group_card.dart';
@@ -102,6 +103,47 @@ class _NasViewState extends State<NasView> {
     );
     return '已保存';
   });
+
+  Future<void> _organizeNas() async {
+    if (_busy) return;
+    if (_url.text.trim().isEmpty) {
+      setState(() => _error = '请先填写并保存 NAS 地址');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('按站源整理 NAS 目录？'),
+        content: const Text(
+          '会把 NAS 根目录下的剧文件夹移到「站源名/剧名/」，'
+          '站源名取自各自 tvshow.nfo 里的 <source>。'
+          '已经在分类目录里的不动；没有 nfo 或没写站源的剧保持原位。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('开始整理'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run(() async {
+      final result = await organizeNasLibrary(widget.store);
+      final parts = <String>[
+        if (result.moved > 0) '已移动 ${result.moved} 部',
+        if (result.skipped > 0) '${result.skipped} 部已在分类目录',
+        if (result.unrecognized > 0) '${result.unrecognized} 部缺少站源信息',
+        if (result.failed > 0) '失败 ${result.failed} 部',
+      ];
+      final message = parts.isEmpty ? '没有需要整理的剧' : parts.join('，');
+      return result.failure.isEmpty ? message : '$message（${result.failure}）';
+    });
+  }
 
   Future<void> _shareToPhone() async {
     final server = NasConfigServer(
@@ -241,10 +283,23 @@ class _NasViewState extends State<NasView> {
                     icon: const Icon(Icons.phone_android_rounded, size: 18),
                     label: const Text('用手机填写'),
                   ),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _organizeNas,
+                    icon: const Icon(Icons.drive_file_move_outline, size: 18),
+                    label: const Text('按站源整理 NAS 目录'),
+                  ),
                 ],
               ),
             ),
             const Divider(indent: 16, endIndent: 16),
+            SwitchListTile(
+              title: const Text('上传时按站源分目录'),
+              subtitle: const Text('新上传的剧放到「站源名/剧名/」；已有剧沿用原位置，不重复建目录'),
+              value: widget.store.nasUploadBySource,
+              onChanged: _busy
+                  ? null
+                  : (value) => widget.store.setNasUploadBySource(value),
+            ),
             SwitchListTile(
               title: const Text('下载完成后自动上传'),
               subtitle: const Text('转成 MP4 后自动同步到 NAS'),
@@ -266,7 +321,9 @@ class _NasViewState extends State<NasView> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Text(
-            '上传目录结构：剧名/Season 01/剧名 - S01E01.mp4，Jellyfin 可直接识别。',
+            '上传目录结构：站源/剧名/Season 01/S01E01.mp4；'
+            '关掉「上传时按站源分目录」则只有 剧名/Season 01/…。'
+            'NAS 根目录下的分类文件夹会出现在 NAS 站源的分类里。',
             style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
           ),
         ),

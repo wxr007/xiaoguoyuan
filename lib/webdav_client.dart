@@ -83,6 +83,8 @@ class WebDavClient {
     403 => '没有访问该目录的权限',
     404 => '目录或文件不存在',
     405 => 'NAS 不允许该操作',
+    409 => '目标目录不存在或冲突',
+    412 => '目标位置已有同名文件或文件夹',
     423 => '文件被占用，请稍后重试',
     507 => 'NAS 存储空间不足',
     _ => '请求失败（HTTP $status）',
@@ -92,6 +94,7 @@ class WebDavClient {
     String method,
     Uri uri, {
     String? depth,
+    Map<String, String>? headers,
     List<int>? body,
     Stream<List<int>>? stream,
     int? length,
@@ -102,6 +105,11 @@ class WebDavClient {
       final request = await client.openUrl(method, uri);
       request.headers.set(HttpHeaders.authorizationHeader, _authorization);
       if (depth != null) request.headers.set('depth', depth);
+      if (headers != null) {
+        headers.forEach((name, value) {
+          request.headers.set(name, value);
+        });
+      }
       if (length != null) request.headers.contentLength = length;
       if (body != null) {
         request.headers.contentType = ContentType(
@@ -290,6 +298,20 @@ class WebDavClient {
   }
 
   String playUrl(String relative) => uriFor(relative).toString();
+
+  /// 移动/重命名（WebDAV MOVE），文件和目录都行。
+  ///
+  /// 目标已存在时会失败（412），不会覆盖旧内容。
+  Future<void> move(String relative, String destination) async {
+    await _send(
+      'MOVE',
+      uriFor(relative),
+      headers: {
+        'Destination': uriFor(destination).toString(),
+        'Overwrite': 'F',
+      },
+    );
+  }
 }
 
 class _Reply {

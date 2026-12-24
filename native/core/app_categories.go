@@ -44,6 +44,10 @@ func (engine *nativeEngine) nativeCategories(ctx context.Context, source string,
 	cached := append([]Category{}, engine.categoryOptions[source]...)
 	current := engine.categoryVersions[source] == version
 	engine.mu.Unlock()
+	if descriptor, ok := registeredDescriptor(source); ok && descriptor.AllowEmptyCatalog {
+		// 目录型站源（NAS）的分类来自 NAS 目录，随时可能增删，每次重新扫描。
+		current = false
+	}
 	if len(cached) > 1 && current && !force {
 		return cached, nil
 	}

@@ -52,8 +52,10 @@ var nasDescriptor = SourceDescriptor{
 	ID: "nas", Name: "NAS", Description: "本地 NAS 媒体库", Category: "service",
 	Group: "local", GroupName: "本地", EntryName: "NAS",
 	AllowEmptyCatalog:  true,
-	ValidCategory:      func(category string) bool { return category == "all" },
+	ValidCategory:      func(category string) bool { return category == "" || category == "all" || strings.HasPrefix(category, nasCategoryPrefix) },
 }
+
+const nasCategoryPrefix = "dir:"
 
 func init() {
 	Register(nasDescriptor, func(host Host) Provider { return &nasProvider{host: host} })
@@ -65,8 +67,180 @@ type nasProvider struct {
 
 func (p *nasProvider) Descriptor() SourceDescriptor { return nasDescriptor }
 
+func nasCategoryID(name string) string { return nasCategoryPrefix + name }
+
+func nasCategoryName(category string) (string, bool) {
+	if !strings.HasPrefix(category, nasCategoryPrefix) {
+		return "", false
+	}
+	name := strings.Trim(strings.TrimSpace(strings.TrimPrefix(category, nasCategoryPrefix)), "/")
+	if name == "" || strings.Contains(name, "/") || nasIgnoredDir(name) {
+		return "", false
+	}
+	return name, true
+}
+
+// nasIgnoredDir 判断一级目录是否应忽略（隐藏目录、群晖 @eaDir / #recycle 等）。
+func nasIgnoredDir(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "@") ||
+		strings.HasPrefix(name, "#") || strings.HasPrefix(name, "$") {
+		return true
+	}
+	switch strings.ToLower(name) {
+	case "system volume information", "lost+found":
+		return true
+	}
+	return false
+}
+
+type nasShow struct {
+	name string
+	dir  string // 相对根目录的剧集目录，如 "剧名" 或 "红果/剧名"
+}
+
+type nasGroup struct {
+	name  string
+	shows []nasShow
+}
+
+type nasScanResult struct {
+	shows  []nasShow
+	groups []nasGroup
+}
+
+func nasSeasonFolderName(name string) bool {
+	value := strings.ToLower(strings.TrimSpace(name))
+	if !strings.HasPrefix(value, "season") {
+		return false
+	}
+	rest := strings.TrimSpace(strings.TrimPrefix(value, "season"))
+	if rest == "" {
+		return false
+	}
+	for _, r := range rest {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// nasLooksLikeShow 判断一个目录里的内容是不是"剧"：含 Season NN 子目录、
+// 视频文件或 tvshow.nfo。都不是的话，带子目录的目录算一级分类。
+func nasLooksLikeShow(entries []nasEntry) bool {
+	for _, entry := range entries {
+		if entry.directory {
+			if nasSeasonFolderName(entry.name) {
+				return true
+			}
+			continue
+		}
+		if strings.EqualFold(entry.name, "tvshow.nfo") {
+			return true
+		}
+		switch strings.ToLower(path.Ext(entry.name)) {
+		case ".mp4", ".mkv", ".m4v", ".ts", ".webm", ".mov":
+			return true
+		}
+	}
+	return false
+}
+
+func nasShowDrama(settings nasSettings, show nasShow) Drama {
+	name := show.name
+	if name == "" {
+		name = path.Base(show.dir)
+	}
+	return Drama{
+		ID: ProviderDramaID("nas", show.dir), Source: "nas", SourceID: show.dir,
+		Title: name, Name: name, Category: "all",
+		Cover: nasFileURL(settings, path.Join(show.dir, "poster.jpg")),
+	}
+}
+
+// nasScan 扫描根目录：一级目录要么是剧（nasLooksLikeShow），要么是一级分类，
+// 分类目录下的每个子目录各算一部剧（只支持下探一层）。
+func nasScan(ctx context.Context, settings nasSettings) (nasScanResult, error) {
+	entries, err := nasList(ctx, settings, "")
+	if err != nil {
+		return nasScanResult{}, err
+	}
+	type topDir struct {
+		entry    nasEntry
+		children []nasEntry
+		ok       bool
+		show     bool
+	}
+	tops := make([]topDir, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.directory || nasIgnoredDir(entry.name) {
+			continue
+		}
+		tops = append(tops, topDir{entry: entry})
+	}
+	sem := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+	for index := range tops {
+		index := index
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			children, listErr := nasList(ctx, settings, tops[index].entry.name)
+			if listErr != nil {
+				return
+			}
+			tops[index].children = children
+			tops[index].show = nasLooksLikeShow(children)
+			tops[index].ok = true
+		}()
+	}
+	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return nasScanResult{}, err
+	}
+	var result nasScanResult
+	for _, item := range tops {
+		if !item.ok {
+			continue
+		}
+		if item.show {
+			result.shows = append(result.shows, nasShow{name: item.entry.name, dir: item.entry.name})
+			continue
+		}
+		group := nasGroup{name: item.entry.name}
+		for _, child := range item.children {
+			if !child.directory || nasIgnoredDir(child.name) {
+				continue
+			}
+			group.shows = append(group.shows, nasShow{
+				name: child.name,
+				dir:  path.Join(item.entry.name, child.name),
+			})
+		}
+		if len(group.shows) > 0 {
+			result.groups = append(result.groups, group)
+		}
+	}
+	return result, nil
+}
+
 func (p *nasProvider) Categories(ctx context.Context, force bool) ([]Category, error) {
-	return []Category{{ID: "all", Name: "全部"}}, nil
+	settings, err := currentNasSettings()
+	if err != nil {
+		return nil, err
+	}
+	scan, err := nasScan(ctx, settings)
+	if err != nil {
+		return nil, err
+	}
+	categories := make([]Category, 0, len(scan.groups))
+	for _, group := range scan.groups {
+		categories = append(categories, Category{ID: nasCategoryID(group.name), Name: group.name})
+	}
+	return categories, nil
 }
 
 func (p *nasProvider) CatalogPage(ctx context.Context, page int, category string) ([]Drama, bool, error) {
@@ -77,20 +251,42 @@ func (p *nasProvider) CatalogPage(ctx context.Context, page int, category string
 	if err != nil {
 		return nil, false, err
 	}
-	entries, err := nasList(ctx, settings, "")
+	items := make([]Drama, 0)
+	if category == "" || category == "all" {
+		scan, scanErr := nasScan(ctx, settings)
+		if scanErr != nil {
+			return nil, false, scanErr
+		}
+		for _, show := range scan.shows {
+			items = append(items, nasShowDrama(settings, show))
+		}
+		for _, group := range scan.groups {
+			for _, show := range group.shows {
+				items = append(items, nasShowDrama(settings, show))
+			}
+		}
+		return items, false, nil
+	}
+	name, ok := nasCategoryName(category)
+	if !ok {
+		return nil, false, errors.New("未知分类")
+	}
+	entries, err := nasList(ctx, settings, name)
 	if err != nil {
 		return nil, false, err
 	}
-	items := make([]Drama, 0, len(entries))
+	if nasLooksLikeShow(entries) {
+		items = append(items, nasShowDrama(settings, nasShow{name: name, dir: name}))
+		return items, false, nil
+	}
 	for _, entry := range entries {
-		if !entry.directory {
+		if !entry.directory || nasIgnoredDir(entry.name) {
 			continue
 		}
-		items = append(items, Drama{
-			ID: ProviderDramaID("nas", entry.name), Source: "nas", SourceID: entry.name,
-			Title: entry.name, Name: entry.name, Category: "all",
-			Cover: nasFileURL(settings, path.Join(entry.name, "poster.jpg")),
-		})
+		items = append(items, nasShowDrama(settings, nasShow{
+			name: entry.name,
+			dir:  path.Join(name, entry.name),
+		}))
 	}
 	return items, false, nil
 }
@@ -136,7 +332,7 @@ func (p *nasProvider) Detail(ctx context.Context, sourceID string) (Drama, []Cha
 		return Drama{}, nil, errors.New("该剧暂时没有可播放的分集")
 	}
 	nfo := nasFetchNfo(ctx, settings, sourceID)
-	title := sourceID
+	title := path.Base(sourceID)
 	if value := strings.TrimSpace(nfo.Title); value != "" {
 		title = value
 	}
