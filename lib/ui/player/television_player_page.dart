@@ -16,6 +16,7 @@ import 'playback_handle.dart';
 import 'player_status.dart';
 import 'player_surface.dart';
 import 'player_video.dart';
+import 'tv_preview_panel.dart';
 
 enum _Menu { speed, quality, fit }
 
@@ -52,6 +53,8 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
   final _speed = FocusNode();
   final _quality = FocusNode();
   final _fit = FocusNode();
+  final _preview = FocusNode();
+  final _previewPanel = FocusNode(debugLabel: 'tv-preview-panel');
   final _retry = FocusNode();
   final _options = <FocusNode>[];
   final _links = {for (final menu in _Menu.values) menu: LayerLink()};
@@ -67,6 +70,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
   Duration _seekFrom = Duration.zero;
   int _seekOffset = 0;
   bool _seekShown = false;
+  bool _previewOpen = false;
 
   PlaybackSession get _session => widget.handle.session;
 
@@ -100,6 +104,8 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
       _speed,
       _quality,
       _fit,
+      _preview,
+      _previewPanel,
       _retry,
       ..._options,
     ]) {
@@ -172,7 +178,9 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
   }
 
   void _back() {
-    if (_menu != null) {
+    if (_previewOpen) {
+      _closePreview();
+    } else if (_menu != null) {
       _closeMenu();
     } else if (_visible) {
       _hide();
@@ -214,6 +222,40 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
     });
   }
 
+  void _openPreview() {
+    _hideTimer?.cancel();
+    setState(() {
+      _previewOpen = true;
+      _visible = true;
+      _menu = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _previewOpen) _previewPanel.requestFocus();
+    });
+  }
+
+  void _closePreview({bool refocus = true}) {
+    if (!_previewOpen) return;
+    setState(() => _previewOpen = false);
+    if (refocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _preview.requestFocus();
+        _scheduleHide();
+      });
+    }
+  }
+
+  void _seekFromPreview(Duration target) {
+    setState(() => _previewOpen = false);
+    unawaited(_session.seekTo(target));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _preview.requestFocus();
+      _scheduleHide();
+    });
+  }
+
   void _episode(int direction) {
     if (direction < 0) {
       unawaited(_session.previous());
@@ -241,7 +283,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
     if (_session.danmakuSupported) _danmaku,
     _speed,
     _quality,
-    if (!_session.audio) _fit,
+    if (!_session.audio) ...[_fit, _preview],
   ];
 
   bool _enabled(FocusNode node) =>
@@ -251,6 +293,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
       node == _quality && _session.ready && !_session.local ||
       node == _play ||
       node == _fit ||
+      node == _preview && _session.ready ||
       node == _danmaku;
 
   void _moveInRow(FocusNode from, int direction) {
@@ -322,6 +365,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
     if (event is KeyUpEvent || _session.error != null) {
       return KeyEventResult.ignored;
     }
+    if (_previewOpen) return KeyEventResult.handled;
     final key = event.logicalKey;
     final down = event is KeyDownEvent;
     switch (key) {
@@ -423,7 +467,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
         builder: (context, _) {
           final failed = _session.error != null;
           return PopScope(
-            canPop: failed || !_visible && _menu == null,
+            canPop: failed || !_previewOpen && !_visible && _menu == null,
             onPopInvokedWithResult: (didPop, _) {
               if (!didPop) _back();
             },
@@ -471,7 +515,7 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
                     if (!_visible && _seekShown)
                       _progress(bottom: 27, focusable: false),
                     ExcludeFocus(
-                      excluding: !_visible || failed,
+                      excluding: !_visible || failed || _previewOpen,
                       child: Visibility(
                         visible: _visible,
                         maintainState: true,
@@ -485,6 +529,15 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
                         session: _session,
                         error: error,
                         retryFocus: _retry,
+                      ),
+                    if (_previewOpen)
+                      Positioned.fill(
+                        child: TvPreviewPanel(
+                          previews: _session.previews,
+                          focusNode: _previewPanel,
+                          onSeek: _seekFromPreview,
+                          onClose: _closePreview,
+                        ),
                       ),
                   ],
                 ),
@@ -602,6 +655,8 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
                     () => _openMenu(_Menu.fit),
                   ),
                 ),
+              if (!_session.audio)
+                _pill(_preview, '预览', '预览', _openPreview),
             ],
           ),
         ),
