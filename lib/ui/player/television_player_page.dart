@@ -280,10 +280,11 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
     _previous,
     _play,
     _next,
+    if (!_session.audio) _preview,
     if (_session.danmakuSupported) _danmaku,
     _speed,
     _quality,
-    if (!_session.audio) ...[_fit, _preview],
+    if (!_session.audio) _fit,
   ];
 
   bool _enabled(FocusNode node) =>
@@ -619,6 +620,8 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
               ),
               _round(_next, Icons.skip_next_rounded, '下一集', () => _episode(1)),
               const Spacer(),
+              if (!_session.audio)
+                _pill(_preview, '预览', '预览', _openPreview),
               if (_session.danmakuSupported)
                 _pill(
                   _danmaku,
@@ -655,8 +658,6 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
                     () => _openMenu(_Menu.fit),
                   ),
                 ),
-              if (!_session.audio)
-                _pill(_preview, '预览', '预览', _openPreview),
             ],
           ),
         ),
