@@ -5,6 +5,7 @@ import '../../models.dart';
 import '../app_scope.dart';
 import '../theme/motion.dart';
 import 'cover_image.dart';
+import 'download_mark.dart';
 import 'focus_ring.dart';
 import 'motion/motion_widgets.dart';
 
@@ -134,9 +135,11 @@ class DramaTile extends StatelessWidget {
     this.showScore = false,
     this.exploreBlur = false,
     this.landscape,
+    this.downloaded = 0,
   });
   final bool? landscape;
   final Drama drama;
+  final int downloaded;
   final VoidCallback onTap;
   final bool showScore;
   final bool exploreBlur;
@@ -171,32 +174,51 @@ class DramaTile extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => _PosterButton(
-    landscape:
-        landscape ??
-        AppScope.of(context).repository.landscapeCover(drama.source),
-    cover: DramaCover(
+  Widget build(BuildContext context) {
+    final cover = DramaCover(
       drama: drama,
       radius: _coverRadius,
       rank: rank,
       showScore: showScore,
       exploreBlur: exploreBlur,
-    ),
-    label:
-        '${rank == null ? '' : '第$rank名，'}'
-        '${drama.title}，${drama.episodes}集${drama.vip ? '，VIP' : ''}'
-        '${showScore && drama.score.isNotEmpty ? '，评分${drama.score}' : ''}',
-    onTap: onTap,
-    onMore: onMore,
-    focusNode: focusNode,
-    autofocus: autofocus,
-    caption: [
-      const SizedBox(height: 9),
-      _line(context, drama.title, titleStyle(context), 2),
-      const SizedBox(height: 4),
-      _line(context, subtitle ?? drama.category, subtitleStyle(context), 1),
-    ],
-  );
+    );
+    final mark = downloaded > 0
+        ? DownloadMark(count: downloaded, total: drama.episodes)
+        : null;
+    return _PosterButton(
+      landscape:
+          landscape ??
+          AppScope.of(context).repository.landscapeCover(drama.source),
+      cover: mark == null
+          ? cover
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                cover,
+                Positioned(
+                  right: rank != null && drama.vip ? 46 : 8,
+                  top: 8,
+                  child: mark,
+                ),
+              ],
+            ),
+      label:
+          '${rank == null ? '' : '第$rank名，'}'
+          '${drama.title}，${drama.episodes}集${drama.vip ? '，VIP' : ''}'
+          '${showScore && drama.score.isNotEmpty ? '，评分${drama.score}' : ''}'
+          '${downloaded > 0 ? '，${DownloadMark.labelFor(downloaded, drama.episodes)}' : ''}',
+      onTap: onTap,
+      onMore: onMore,
+      focusNode: focusNode,
+      autofocus: autofocus,
+      caption: [
+        const SizedBox(height: 9),
+        _line(context, drama.title, titleStyle(context), 2),
+        const SizedBox(height: 4),
+        _line(context, subtitle ?? drama.category, subtitleStyle(context), 1),
+      ],
+    );
+  }
 }
 
 class ProgressPoster extends StatelessWidget {

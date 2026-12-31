@@ -7,6 +7,7 @@ import '../app_scope.dart';
 import '../shell/app_shell.dart';
 import '../widgets/cover_backdrop.dart';
 import '../widgets/cover_image.dart';
+import '../widgets/download_mark.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/focus_ring.dart';
 
@@ -55,6 +56,7 @@ class ExploreHero extends StatelessWidget {
     required this.onPlay,
     required this.onDetail,
     this.progress,
+    this.downloaded = 0,
   });
   final Drama drama;
   final String kicker;
@@ -63,6 +65,7 @@ class ExploreHero extends StatelessWidget {
   final VoidCallback onPlay;
   final VoidCallback onDetail;
   final double? progress;
+  final int downloaded;
 
   _HeroMetrics _metrics(BuildContext context) =>
       switch (AppScope.formFactorOf(context)) {
@@ -280,11 +283,26 @@ class ExploreHero extends StatelessWidget {
                       ),
                       child: SizedBox.fromSize(
                         size: metrics.cover,
-                        child: DramaCover(
-                          drama: drama,
-                          radius: metrics.coverRadius,
-                          details: false,
-                          exploreBlur: true,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            DramaCover(
+                              drama: drama,
+                              radius: metrics.coverRadius,
+                              details: false,
+                              exploreBlur: true,
+                            ),
+                            if (downloaded > 0)
+                              Positioned(
+                                right: 6,
+                                top: 6,
+                                child: DownloadMark(
+                                  count: downloaded,
+                                  total: drama.episodes,
+                                  size: 20,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ),

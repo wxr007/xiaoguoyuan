@@ -291,7 +291,11 @@ class _AppShellState extends State<AppShell> {
   }
 
   Widget _root(AppTab tab) => switch (tab) {
-    AppTab.explore => ExplorePage(key: _explore, store: widget.store),
+    AppTab.explore => ExplorePage(
+      key: _explore,
+      store: widget.store,
+      downloads: _downloads!,
+    ),
     AppTab.follow => FollowPage(
       store: widget.store,
       entryFocus: _followEntry,

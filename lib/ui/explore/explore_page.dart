@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../drama_feed.dart';
+import '../../download_overview.dart';
 import '../../explore_feed.dart';
 import '../../local_store.dart';
 import '../../models.dart';
@@ -26,8 +27,13 @@ import 'explore_hero.dart';
 import 'source_actions.dart';
 
 class ExplorePage extends StatefulWidget {
-  const ExplorePage({super.key, required this.store});
+  const ExplorePage({
+    super.key,
+    required this.store,
+    required this.downloads,
+  });
   final LocalStore store;
+  final DownloadOverview downloads;
 
   @override
   State<ExplorePage> createState() => ExplorePageState();
@@ -46,6 +52,23 @@ class ExplorePageState extends State<ExplorePage> {
   bool _paged = false;
   bool _dragging = false;
   String _shown = '';
+  final _downloaded = <String, int>{};
+
+  @override
+  void initState() {
+    super.initState();
+    widget.downloads.addListener(_downloadsChanged);
+    _syncDownloaded();
+  }
+
+  @override
+  void didUpdateWidget(covariant ExplorePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.downloads == widget.downloads) return;
+    oldWidget.downloads.removeListener(_downloadsChanged);
+    widget.downloads.addListener(_downloadsChanged);
+    _syncDownloaded(notify: true);
+  }
 
   @override
   void didChangeDependencies() {
@@ -53,8 +76,27 @@ class ExplorePageState extends State<ExplorePage> {
     _explore ??= ExploreFeed(AppScope.of(context).repository, widget.store);
   }
 
+  void _syncDownloaded({bool notify = false}) {
+    final next = <String, int>{};
+    for (final job in widget.downloads.jobs) {
+      if (!job.completed) continue;
+      next.update(job.drama.id, (count) => count + 1, ifAbsent: () => 1);
+    }
+    if (next.length == _downloaded.length &&
+        next.entries.every((entry) => _downloaded[entry.key] == entry.value)) {
+      return;
+    }
+    _downloaded
+      ..clear()
+      ..addAll(next);
+    if (notify && mounted) setState(() {});
+  }
+
+  void _downloadsChanged() => _syncDownloaded(notify: true);
+
   @override
   void dispose() {
+    widget.downloads.removeListener(_downloadsChanged);
     _explore?.dispose();
     _pager?.dispose();
     _scroll.dispose();
@@ -487,6 +529,7 @@ class ExplorePageState extends State<ExplorePage> {
                 width: constraints.maxWidth - inset * 2,
                 items: items,
                 rankOf: (drama) => explore.rankIn(tab, drama),
+                downloadedOf: (drama) => _downloaded[drama.id] ?? 0,
                 autofocus:
                     television && hero == null && ShellForeground.of(context),
                 showScore: tab.id != recommendTab.id,
@@ -565,6 +608,7 @@ class ExplorePageState extends State<ExplorePage> {
             ? '看到第 ${entry.episode} 集 · 共 $total 集'
             : '看到第 ${entry.episode} 集',
         progress: total > 0 ? entry.episode / total : null,
+        downloaded: _downloaded[drama.id] ?? 0,
         action: '继续第 $next 集',
         onPlay: () => _open(drama, autoplay: true),
         onDetail: () => _open(drama),
@@ -579,6 +623,7 @@ class ExplorePageState extends State<ExplorePage> {
           if (drama.category.isNotEmpty) drama.category,
           if (drama.episodes > 0) '共 ${drama.episodes} 集',
         ].join(' · '),
+        downloaded: _downloaded[drama.id] ?? 0,
         action: '立即观看',
         onPlay: () => _open(drama, autoplay: true),
         onDetail: () => _open(drama),

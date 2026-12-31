@@ -106,6 +106,7 @@ class DramaSliverGrid extends StatelessWidget {
     this.showScore = false,
     this.exploreBlur = false,
     this.allowLandscape = true,
+    this.downloadedOf,
   });
   final bool exploreBlur;
   final bool allowLandscape;
@@ -114,6 +115,7 @@ class DramaSliverGrid extends StatelessWidget {
   final ValueChanged<Drama> onOpen;
   final ValueChanged<Drama>? onMore;
   final int? Function(Drama drama)? rankOf;
+  final int Function(Drama drama)? downloadedOf;
   final bool autofocus;
   final Set<Object>? entered;
   final bool showScore;
@@ -145,6 +147,7 @@ class DramaSliverGrid extends StatelessWidget {
             drama: drama,
             landscape: allowLandscape ? null : false,
             rank: rankOf?.call(drama),
+            downloaded: downloadedOf?.call(drama) ?? 0,
             autofocus: autofocus && index == 0,
             showScore: showScore,
             exploreBlur: exploreBlur,
