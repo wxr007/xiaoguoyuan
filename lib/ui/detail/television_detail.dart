@@ -7,7 +7,9 @@ import 'package:flutter/services.dart';
 import '../../drama_details.dart';
 import '../../local_store.dart';
 import '../../models.dart';
+import '../app_scope.dart';
 import '../widgets/cover_image.dart';
+import '../widgets/download_mark.dart';
 import 'poster_glow.dart';
 
 const _background = Color(0xFF101015);
@@ -537,6 +539,7 @@ class TelevisionDetailState extends State<TelevisionDetail> {
 
   Widget _header() {
     final drama = _details.drama;
+    final downloads = AppScope.of(context).downloads;
     final count = _episodes.isNotEmpty ? _episodes.length : drama.episodes;
     final year = RegExp(r'^\d{4}').stringMatch(drama.onlineDate);
     final status = [
@@ -574,7 +577,30 @@ class TelevisionDetailState extends State<TelevisionDetail> {
           ),
           child: SizedBox(
             width: 150,
-            child: DramaCover(drama: drama, radius: 10, details: false),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                DramaCover(drama: drama, radius: 10, details: false),
+                if (downloads != null)
+                  Positioned(
+                    right: 8,
+                    top: 8,
+                    child: ValueListenableBuilder<Map<String, int>>(
+                      valueListenable: downloads.completedCounts,
+                      builder: (context, counts, _) {
+                        final downloaded = counts[drama.id] ?? 0;
+                        if (downloaded <= 0) return const SizedBox.shrink();
+                        return IgnorePointer(
+                          child: DownloadMark(
+                            count: downloaded,
+                            total: drama.episodes,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
         Expanded(

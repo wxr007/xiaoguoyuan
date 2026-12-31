@@ -16,6 +16,7 @@ import '../player/playback_page.dart';
 import '../shell/app_shell.dart';
 import '../widgets/cover_backdrop.dart';
 import '../widgets/cover_image.dart';
+import '../widgets/download_mark.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/follow_button.dart';
 import '../theme/motion.dart';
@@ -865,31 +866,57 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  Widget _cover(Drama drama, _Metrics m, {Size? size}) => GestureDetector(
-    onTap: () => unawaited(_showPoster(drama)),
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(m.coverRadius),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x4D000000),
-            blurRadius: 26,
-            offset: Offset(0, 10),
+  Widget _cover(Drama drama, _Metrics m, {Size? size}) {
+    final downloads = AppScope.of(context).downloads;
+    return GestureDetector(
+      onTap: () => unawaited(_showPoster(drama)),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(m.coverRadius),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x4D000000),
+              blurRadius: 26,
+              offset: Offset(0, 10),
+            ),
+          ],
+        ),
+        child: SizedBox.fromSize(
+          size: size ?? m.cover,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              DramaCover(
+                drama: drama,
+                radius: m.coverRadius,
+                decodeWidth: size == null
+                    ? null
+                    : coverDecodeWidth(context, size.width),
+              ),
+              if (downloads != null)
+                Positioned(
+                  right: 8,
+                  top: 8,
+                  child: ValueListenableBuilder<Map<String, int>>(
+                    valueListenable: downloads.completedCounts,
+                    builder: (context, counts, _) {
+                      final count = counts[drama.id] ?? 0;
+                      if (count <= 0) return const SizedBox.shrink();
+                      return IgnorePointer(
+                        child: DownloadMark(
+                          count: count,
+                          total: drama.episodes,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
           ),
-        ],
-      ),
-      child: SizedBox.fromSize(
-        size: size ?? m.cover,
-        child: DramaCover(
-          drama: drama,
-          radius: m.coverRadius,
-          decodeWidth: size == null
-              ? null
-              : coverDecodeWidth(context, size.width),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _headerBlock(
     DramaDetails details,

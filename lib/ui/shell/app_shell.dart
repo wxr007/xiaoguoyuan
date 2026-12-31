@@ -120,6 +120,7 @@ class _AppShellState extends State<AppShell> {
   FocusNode? _lastFocus;
   Timer? _exitWindow;
   DownloadOverview? _downloads;
+  bool _ownsDownloads = false;
   DownloadConverter? _converter;
   MergeQueue? _merges;
   FollowUpdater? _followUpdater;
@@ -140,10 +141,18 @@ class _AppShellState extends State<AppShell> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _downloads ??= DownloadOverview(
-      AppScope.of(context).repository,
-      widget.store,
-    );
+    if (_downloads == null) {
+      final downloads = AppScope.of(context).downloads;
+      if (downloads != null) {
+        _downloads = downloads;
+      } else {
+        _downloads = DownloadOverview(
+          AppScope.of(context).repository,
+          widget.store,
+        );
+        _ownsDownloads = true;
+      }
+    }
     _converter ??= DownloadConverter(
       AppScope.of(context).repository,
       _downloads!,
@@ -172,7 +181,7 @@ class _AppShellState extends State<AppShell> {
     _exitWindow?.cancel();
     _converter?.dispose();
     _merges?.dispose();
-    _downloads?.dispose();
+    if (_ownsDownloads) _downloads?.dispose();
     _followUpdater?.dispose();
     super.dispose();
   }

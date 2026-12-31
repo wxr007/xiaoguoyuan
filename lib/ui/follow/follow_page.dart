@@ -11,6 +11,7 @@ import '../settings/settings_rows.dart';
 import '../shell/app_shell.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/drama_tile.dart';
+import '../widgets/download_mark.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/motion/motion_widgets.dart';
 import '../widgets/page_header.dart';
@@ -23,6 +24,7 @@ typedef _View = ({
   String source,
   List<Drama> shown,
   Set<String>? selection,
+  Map<String, int> downloaded,
 });
 
 class FollowPage extends StatefulWidget {
@@ -131,40 +133,49 @@ class _FollowPageState extends State<FollowPage> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([widget.store, _query]),
-    builder: (context, _) {
-      final follows = widget.store.favorites;
-      final sources = followedSources(follows);
-      final source = sources.any((site) => site.id == _source) ? _source : '';
-      final shown = [
-        for (final drama in follows)
-          if ((source.isEmpty || drama.source == source) &&
-              matchesFollowTitle(drama, _query.text))
-            drama,
-      ];
-      final view = (
-        follows: follows,
-        sources: sources,
-        source: source,
-        shown: shown,
-        selection: _selection?.intersection({
-          for (final drama in shown) drama.id,
-        }),
-      );
-      return PopScope(
-        canPop: _selection == null,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _finishEditing();
-        },
-        child: switch (AppScope.formFactorOf(context)) {
-          FormFactor.phone => _phone(context, view),
-          FormFactor.pad || FormFactor.window => _wide(context, view),
-          FormFactor.television => _television(context, view),
-        },
-      );
-    },
-  );
+  Widget build(BuildContext context) {
+    final downloads = AppScope.of(context).downloads;
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        widget.store,
+        _query,
+        if (downloads != null) downloads.completedCounts,
+      ]),
+      builder: (context, _) {
+        final follows = widget.store.favorites;
+        final sources = followedSources(follows);
+        final source = sources.any((site) => site.id == _source) ? _source : '';
+        final shown = [
+          for (final drama in follows)
+            if ((source.isEmpty || drama.source == source) &&
+                matchesFollowTitle(drama, _query.text))
+              drama,
+        ];
+        final view = (
+          follows: follows,
+          sources: sources,
+          source: source,
+          shown: shown,
+          selection: _selection?.intersection({
+            for (final drama in shown) drama.id,
+          }),
+          downloaded:
+              downloads?.completedCounts.value ?? const <String, int>{},
+        );
+        return PopScope(
+          canPop: _selection == null,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _finishEditing();
+          },
+          child: switch (AppScope.formFactorOf(context)) {
+            FormFactor.phone => _phone(context, view),
+            FormFactor.pad || FormFactor.window => _wide(context, view),
+            FormFactor.television => _television(context, view),
+          },
+        );
+      },
+    );
+  }
 
   Set<String> _ids(_View view) => {for (final drama in view.shown) drama.id};
 
@@ -600,6 +611,7 @@ class _FollowPageState extends State<FollowPage> {
                           view.selection,
                           landscape: landscape,
                           focusNode: drama == first ? widget.entryFocus : null,
+                          downloaded: view.downloaded[drama.id] ?? 0,
                         ),
                       ),
                     );
@@ -623,6 +635,7 @@ class _FollowPageState extends State<FollowPage> {
     double width,
     Set<String>? selection, {
     required bool landscape,
+    required int downloaded,
     FocusNode? focusNode,
   }) {
     final watch = widget.store.watched(drama.id);
@@ -649,6 +662,9 @@ class _FollowPageState extends State<FollowPage> {
       tag: SourceSite.byId(drama.source).name,
       badge: state != null && state.hasUpdates
           ? '${state.newEpisodes} 集更新'
+          : null,
+      corner: downloaded > 0
+          ? DownloadMark(count: downloaded, total: total)
           : null,
       selected: selection?.contains(drama.id),
       onTap: selection == null ? () => _open(drama) : () => _toggle(drama.id),

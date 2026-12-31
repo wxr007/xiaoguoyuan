@@ -8,6 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import '../app_build.dart';
 import '../app_device.dart';
 import '../core_bridge.dart';
+import '../download_overview.dart';
 import '../local_store.dart';
 import '../theme_color.dart';
 import 'app_scope.dart';
@@ -50,6 +51,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   var _phone = false;
   (Color, bool, bool)? _themeKey;
   CoverBlur? _coverBlur;
+  DownloadOverview? _downloads;
   late (ThemeData, ThemeData) _themes;
 
   @override
@@ -70,6 +72,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
       ..removeEarlyKeyEventHandler(_leaveTextField)
       ..removeEarlyKeyEventHandler(_scrollPage);
     WidgetsBinding.instance.removeObserver(this);
+    _downloads?.dispose();
     super.dispose();
   }
 
@@ -242,6 +245,10 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
       _coverBlur ??= store.blurCoversButton
           ? CoverBlur.values.byName(store.blurCoversLaunch)
           : CoverBlur.off;
+      if (_downloads?.store != store) {
+        _downloads?.dispose();
+        _downloads = DownloadOverview(widget.repository, store);
+      }
     }
     final coverBlur = _coverBlur ?? CoverBlur.off;
     final systemColor = (store?.followSystemColor ?? true)
@@ -298,6 +305,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
               formFactor: formFactor,
               systemColorAvailable: _systemColor != null,
               version: widget.version,
+              downloads: store == null ? null : _downloads,
               child: CoverBlurScope(
                 mode: coverBlur,
                 enabled: !television && (store?.blurCoversButton ?? false),

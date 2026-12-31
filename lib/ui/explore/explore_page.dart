@@ -52,23 +52,8 @@ class ExplorePageState extends State<ExplorePage> {
   bool _paged = false;
   bool _dragging = false;
   String _shown = '';
-  final _downloaded = <String, int>{};
 
-  @override
-  void initState() {
-    super.initState();
-    widget.downloads.addListener(_downloadsChanged);
-    _syncDownloaded();
-  }
-
-  @override
-  void didUpdateWidget(covariant ExplorePage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.downloads == widget.downloads) return;
-    oldWidget.downloads.removeListener(_downloadsChanged);
-    widget.downloads.addListener(_downloadsChanged);
-    _syncDownloaded(notify: true);
-  }
+  Map<String, int> get _downloaded => widget.downloads.completedCounts.value;
 
   @override
   void didChangeDependencies() {
@@ -76,27 +61,8 @@ class ExplorePageState extends State<ExplorePage> {
     _explore ??= ExploreFeed(AppScope.of(context).repository, widget.store);
   }
 
-  void _syncDownloaded({bool notify = false}) {
-    final next = <String, int>{};
-    for (final job in widget.downloads.jobs) {
-      if (!job.completed) continue;
-      next.update(job.drama.id, (count) => count + 1, ifAbsent: () => 1);
-    }
-    if (next.length == _downloaded.length &&
-        next.entries.every((entry) => _downloaded[entry.key] == entry.value)) {
-      return;
-    }
-    _downloaded
-      ..clear()
-      ..addAll(next);
-    if (notify && mounted) setState(() {});
-  }
-
-  void _downloadsChanged() => _syncDownloaded(notify: true);
-
   @override
   void dispose() {
-    widget.downloads.removeListener(_downloadsChanged);
     _explore?.dispose();
     _pager?.dispose();
     _scroll.dispose();
@@ -183,7 +149,11 @@ class ExplorePageState extends State<ExplorePage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_explore!, widget.store]),
+    listenable: Listenable.merge([
+      _explore!,
+      widget.store,
+      widget.downloads.completedCounts,
+    ]),
     builder: (context, _) {
       final explore = _explore!;
       final source = explore.source;

@@ -22,6 +22,7 @@ class DownloadOverview extends ChangeNotifier {
   bool _loading = false;
   bool _disposed = false;
   List<DownloadJob> _jobs = const [];
+  final completedCounts = ValueNotifier<Map<String, int>>(const {});
   final _speeds = <String, double>{};
   final _samples = <String, (int, DateTime)>{};
 
@@ -93,7 +94,22 @@ class DownloadOverview extends ChangeNotifier {
       return;
     }
     _jobs = jobs;
+    _syncCompletedCounts(jobs);
     if (!_disposed) notifyListeners();
+  }
+
+  void _syncCompletedCounts(List<DownloadJob> jobs) {
+    final next = <String, int>{};
+    for (final job in jobs) {
+      if (!job.completed) continue;
+      next.update(job.drama.id, (count) => count + 1, ifAbsent: () => 1);
+    }
+    final current = completedCounts.value;
+    if (next.length == current.length &&
+        next.entries.every((entry) => current[entry.key] == entry.value)) {
+      return;
+    }
+    completedCounts.value = Map.unmodifiable(next);
   }
 
   Future<void> refresh() async {
@@ -116,6 +132,7 @@ class DownloadOverview extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    completedCounts.dispose();
     store.removeListener(_sync);
     super.dispose();
   }

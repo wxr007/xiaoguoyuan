@@ -243,7 +243,7 @@ class ProgressPoster extends StatelessWidget {
   final String? tag;
   final String? badge;
 
-  /// 右上角的小图标角标（和 [badge] 互斥，有 badge 时不显示）。
+  /// 右上角的小图标角标；有 [badge] 时排在 badge 下方。
   final Widget? corner;
   final VoidCallback onTap;
   final VoidCallback? onMore;
@@ -301,32 +301,38 @@ class ProgressPoster extends StatelessWidget {
                   ),
                 ),
               ),
-            if (badge case final badge? when selected == null)
+            if (selected == null && (badge != null || corner != null))
               Positioned(
                 right: 8,
                 top: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.primary,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    badge,
-                    style: TextStyle(
-                      color: colors.onPrimary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      height: 1.3,
-                    ),
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  spacing: 4,
+                  children: [
+                    if (badge case final badge?)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.primary,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          badge,
+                          style: TextStyle(
+                            color: colors.onPrimary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            height: 1.3,
+                          ),
+                        ),
+                      ),
+                    if (corner case final corner?) corner,
+                  ],
                 ),
               ),
-            if (corner case final corner? when selected == null && badge == null)
-              Positioned(right: 8, top: 8, child: corner),
             if (television)
               const IgnorePointer(
                 child: DecoratedBox(
