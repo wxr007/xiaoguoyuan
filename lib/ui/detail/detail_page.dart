@@ -219,6 +219,14 @@ class _DetailPageState extends State<DetailPage> {
 
   bool get _ready => !_details!.loading && _details!.episodes.isNotEmpty;
 
+  Future<void> _copyTitle(String title) async {
+    await Clipboard.setData(ClipboardData(text: title));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('已复制标题')));
+  }
+
   Future<void> _refresh() async {
     final details = _details!;
     await details.load();
@@ -997,15 +1005,35 @@ class _DetailPageState extends State<DetailPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: spacing,
       children: [
-        Text(
-          drama.title,
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: m.title,
-            fontWeight: FontWeight.w800,
-            height: 1.3,
-          ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 4,
+          children: [
+            Expanded(
+              child: Text(
+                drama.title,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: m.title,
+                  fontWeight: FontWeight.w800,
+                  height: 1.3,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: '复制标题',
+              onPressed: () => unawaited(_copyTitle(drama.title)),
+              icon: const Icon(Icons.copy_rounded, size: 18),
+              style: IconButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: Size(m.title + 6, (m.title * 1.3).roundToDouble()),
+                maximumSize: Size(m.title + 6, (m.title * 1.3).roundToDouble()),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
         Text(meta.join(' · '), style: sub(m.meta)),
         if (drama.score.isNotEmpty)
