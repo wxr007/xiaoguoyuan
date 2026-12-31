@@ -1298,8 +1298,6 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
         : '播放设置';
     final subtitle = episodes
         ? '共 ${session.detail.episodes.length} 集'
-        : previews
-        ? '每 4 分钟'
         : '';
     return Material(
       color: colors.surfaceContainerLow.withValues(alpha: .94),
@@ -1312,15 +1310,28 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
               children: [
                 Text(title, style: sheetTitle),
                 Expanded(
-                  child: Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
+                  child: previews
+                      ? ListenableBuilder(
+                          listenable: session.previews,
+                          builder: (context, _) => Text(
+                            session.previews.intervalLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        )
+                      : Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
                 ),
                 IconButton(
                   onPressed: _closePanel,

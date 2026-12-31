@@ -150,10 +150,8 @@ class _TvPreviewPanelState extends State<TvPreviewPanel> {
         final status = items.isEmpty
             ? null
             : previews.loading
-                ? '正在生成 ${previews.readyCount}/${items.length}'
-                : previews.dense
-                    ? '每 2 分钟'
-                    : '每 4 分钟';
+            ? '正在生成 ${previews.readyCount}/${items.length}'
+            : previews.intervalLabel;
         return ColoredBox(
           color: Colors.black.withValues(alpha: .88),
           child: Focus(

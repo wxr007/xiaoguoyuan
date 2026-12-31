@@ -11,8 +11,11 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
-const _previewInterval = Duration(minutes: 4);
-const _previewDenseInterval = Duration(minutes: 2);
+const _previewIntervals = [
+  Duration(minutes: 4),
+  Duration(minutes: 2),
+  Duration(minutes: 1),
+];
 const _previewOffset = Duration(minutes: 2);
 const _previewLimit = 120;
 const _previewConcurrency = 2;
@@ -116,7 +119,7 @@ class PlaybackPreviews extends ChangeNotifier {
   bool _local = false;
   double _fallbackDuration = 0;
   Duration _duration = Duration.zero;
-  bool _dense = false;
+  int _level = 0;
   bool _busy = false;
   String? _error;
   int _generation = 0;
@@ -130,15 +133,20 @@ class PlaybackPreviews extends ChangeNotifier {
 
   List<PlaybackPreview> get items => _items;
   bool get loading => _busy;
-  bool get dense => _dense;
+  int get level => _level;
+  String get intervalLabel => switch (_level) {
+    0 => '每 4 分钟',
+    1 => '每 2 分钟',
+    _ => '每 1 分钟',
+  };
   String? get error => _error;
   int get readyCount =>
       _items.where((item) => item.state == PreviewState.ready).length;
   bool get canAddMore =>
-      !_dense &&
+      _level < _previewIntervals.length - 1 &&
       _duration > Duration.zero &&
-      _sampleTargets(_duration, dense: true).length >
-          _sampleTargets(_duration, dense: false).length;
+      _sampleTargets(_duration, level: _level + 1).length >
+          _sampleTargets(_duration, level: _level).length;
 
   static Future<void> clearCache() async {
     try {
@@ -166,7 +174,7 @@ class PlaybackPreviews extends ChangeNotifier {
     final generation = ++_generation;
     _cancelActive();
     _clipJobs.clear();
-    final hadDense = _dense && cacheKey == _cacheKey;
+    final hadLevel = cacheKey == _cacheKey ? _level : 0;
     _cacheKey = cacheKey;
     _source = source;
     _local = local;
@@ -175,7 +183,7 @@ class PlaybackPreviews extends ChangeNotifier {
     _slots = const [];
     _cachePath = '';
     _duration = Duration.zero;
-    _dense = false;
+    _level = 0;
     _playlist = null;
     _busy = true;
     _error = null;
@@ -186,7 +194,7 @@ class PlaybackPreviews extends ChangeNotifier {
       _cachePath = directory.path;
       final restored = await _restoreManifest(directory.path);
       _ensure(generation);
-      _dense = restored.hasManifest ? restored.dense : hadDense;
+      _level = restored.hasManifest ? restored.level : hadLevel;
       if (restored.duration > Duration.zero) _duration = restored.duration;
       if (restored.complete) {
         _slots = [for (final item in restored.items) _PreviewSlot(item: item)];
@@ -285,7 +293,7 @@ class PlaybackPreviews extends ChangeNotifier {
     _local = false;
     _fallbackDuration = 0;
     _duration = Duration.zero;
-    _dense = false;
+    _level = 0;
     _playlist = null;
     _items = const [];
     _slots = const [];
@@ -295,11 +303,17 @@ class PlaybackPreviews extends ChangeNotifier {
   }
 
   Future<void> addMore() async {
-    if (_disposed || _dense || _busy || _items.isEmpty) return;
+    if (_disposed ||
+        _level >= _previewIntervals.length - 1 ||
+        _busy ||
+        _items.isEmpty) {
+      return;
+    }
     final directory = _cachePath;
     if (directory.isEmpty) return;
     final generation = _generation;
-    _dense = true;
+    final previousLevel = _level;
+    _level++;
     final existing = <int, PlaybackPreview>{
       for (final item in _items) item.start.inMilliseconds: item,
     };
@@ -324,7 +338,7 @@ class PlaybackPreviews extends ChangeNotifier {
       return;
     } catch (error) {
       if (generation != _generation) return;
-      _dense = false;
+      _level = previousLevel;
       _error = error is _PreviewError ? error.message : '预览生成失败，请稍后重试';
       _notify(generation);
       return;
@@ -598,14 +612,14 @@ class PlaybackPreviews extends ChangeNotifier {
         List<PlaybackPreview> items,
         bool complete,
         Duration duration,
-        bool dense,
+        int level,
         bool hasManifest,
       })> _restoreManifest(String directory) async {
     const empty = (
       items: <PlaybackPreview>[],
       complete: false,
       duration: Duration.zero,
-      dense: false,
+      level: 0,
       hasManifest: false,
     );
     try {
@@ -617,6 +631,10 @@ class PlaybackPreviews extends ChangeNotifier {
       }
       final total = int.tryParse('${decoded['total']}') ?? 0;
       final durationMs = int.tryParse('${decoded['durationMs']}') ?? 0;
+      final level =
+          (int.tryParse('${decoded['level']}') ??
+                  (decoded['dense'] == true ? 1 : 0))
+              .clamp(0, _previewIntervals.length - 1);
       final items = <PlaybackPreview>[];
       for (final entry
           in (decoded['items'] as List? ?? const []).whereType<Map>()) {
@@ -657,7 +675,7 @@ class PlaybackPreviews extends ChangeNotifier {
         complete:
             decoded['complete'] == true && total > 0 && items.length == total,
         duration: Duration(milliseconds: durationMs),
-        dense: decoded['dense'] == true,
+        level: level,
         hasManifest: true,
       );
     } catch (_) {
@@ -690,7 +708,7 @@ class PlaybackPreviews extends ChangeNotifier {
         jsonEncode({
           'version': _manifestVersion,
           'complete': complete,
-          'dense': _dense,
+          'level': _level,
           'total': slots.length,
           'durationMs': duration.inMilliseconds,
           'items': items,
@@ -746,10 +764,13 @@ class PlaybackPreviews extends ChangeNotifier {
     }
   }
 
-  List<Duration> _sampleTargets(Duration duration, {required bool dense}) {
+  Duration _intervalFor(int level) =>
+      _previewIntervals[level.clamp(0, _previewIntervals.length - 1)];
+
+  List<Duration> _sampleTargets(Duration duration, {required int level}) {
     final targets = <Duration>[];
     if (duration <= Duration.zero) return targets;
-    final interval = dense ? _previewDenseInterval : _previewInterval;
+    final interval = _intervalFor(level);
     for (var step = 0; step < _previewLimit; step++) {
       final target = interval * step + _previewOffset;
       if (target >= duration) break;
@@ -762,11 +783,11 @@ class PlaybackPreviews extends ChangeNotifier {
   }
 
   List<Duration> _targets(Duration duration) =>
-      _sampleTargets(duration, dense: _dense);
+      _sampleTargets(duration, level: _level);
 
   List<_PreviewSlot> _timedSlots(Duration duration) {
     final slots = <_PreviewSlot>[];
-    final interval = _dense ? _previewDenseInterval : _previewInterval;
+    final interval = _intervalFor(_level);
     for (final start in _targets(duration)) {
       final end = start + interval > duration ? duration : start + interval;
       slots.add(
