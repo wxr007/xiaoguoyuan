@@ -4,6 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 仓库注意事项
 
+- 每次改动完成后都要递增版本号并同步更新 `CHANGELOG.md`，然后提交并推送到远端，除非用户明确要求不提交或不推送。
 - 更新版本前，检查项目 Github 该版本是否已经发布 Release，若未发布则继续在当前版本写。
 - 更新版本要同时递增 `pubspec.yaml` 的版本号与构建号。
 - 更新内容写在 `CHANGELOG.md` 。标题为完整版本号（如 `## 0.2.72+79`），每个版本的更新日志不得超过3500字。
